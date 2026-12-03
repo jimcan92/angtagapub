@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth/minimal';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
+import { multiSession } from 'better-auth/plugins';
 import { env } from '$env/dynamic/private';
 import { getRequestEvent } from '$app/server';
 import { authDb } from '$lib/server/db/auth-db';
@@ -56,6 +57,9 @@ export const auth = betterAuth({
 	],
 	session: { expiresIn: 60 * 60 * 24 * 7, updateAge: 60 * 60 * 24 },
 	plugins: [
+		// Same as Accounts (MAXIMUM_SESSIONS there). Lets /account-switch list and switch the
+		// accounts signed in on this browser, and makes /logout sign all of them out.
+		multiSession({ maximumSessions: 5 }),
 		sveltekitCookies(getRequestEvent) // must be last
 	]
 });
