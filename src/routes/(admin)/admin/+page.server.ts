@@ -1,9 +1,11 @@
 import { db } from '$lib/server/db';
 import { post, comment, editorialMember, category } from '$lib/server/db/schema';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { requireMember } from '$lib/server/members';
+import { and, asc, desc, eq, gt, lte, sql } from 'drizzle-orm';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ parent }) => {
+export const load: PageServerLoad = async ({ parent, locals }) => {
+	requireMember(locals);
 	const { user } = await parent();
 
 	const [counts] = await db
@@ -69,6 +71,25 @@ export const load: PageServerLoad = async ({ parent }) => {
 		.orderBy(desc(post.updatedAt))
 		.limit(5);
 
+	// Same definition as /admin/scheduled: published with a future publishedAt, within 7 days.
+	const now = new Date();
+	const weekAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+	const schedule = await db
+		.select({
+			id: post.id,
+			title: post.title,
+			publishedAt: post.publishedAt,
+			categoryName: category.name,
+			categorySlug: category.slug
+		})
+		.from(post)
+		.innerJoin(category, eq(post.categoryId, category.id))
+		.where(
+			and(eq(post.status, 'published'), gt(post.publishedAt, now), lte(post.publishedAt, weekAhead))
+		)
+		.orderBy(asc(post.publishedAt))
+		.limit(7);
+
 	const members = await db.select().from(editorialMember);
 
 	return {
@@ -84,6 +105,7 @@ export const load: PageServerLoad = async ({ parent }) => {
 		reviewQueue,
 		topPosts,
 		upcoming,
+		schedule,
 		members
 	};
 };

@@ -34,6 +34,16 @@
 	let uploading = $state(false);
 	let uploadError = $state<string | null>(null);
 
+	// Local reminder only: inputs have no name, so nothing here is submitted or persisted.
+	const checklistItems = [
+		'Two sources cited',
+		'Quotes verified by speaker',
+		'Photo permissions on file',
+		'Copyedit pass',
+		'Legal sign-off (if needed)'
+	];
+	let checklist = $state(checklistItems.map(() => false));
+
 	$effect(() => {
 		if (!slugLocked) slug = slugify(title);
 	});
@@ -90,11 +100,15 @@
 			<summary>
 				<ChevronRight class="acc-chev h-4 w-4" />
 				<span>Published on</span>
-				<span class="acc-val">{publishedAt ? new Date(publishedAt).toLocaleString() : 'Immediately'}</span>
+				<span class="acc-val"
+					>{publishedAt ? new Date(publishedAt).toLocaleString() : 'Immediately'}</span
+				>
 			</summary>
 			<div class="acc-body">
 				<input type="datetime-local" name="publishedAt" bind:value={publishedAt} />
-				<p class="hint">Leave blank to publish immediately. Future times hold the post until that moment.</p>
+				<p class="hint">
+					Leave blank to publish immediately. Future times hold the post until that moment.
+				</p>
 			</div>
 		</details>
 	{/if}
@@ -145,20 +159,14 @@
 				placeholder="/uploads/… or full URL"
 			/>
 			{#if coverImageUrl}
-				<img
-					src={coverImageUrl}
-					alt=""
-					class="cover-preview"
-				/>
+				<img src={coverImageUrl} alt="" class="cover-preview" />
 			{/if}
 			<div class="row">
 				<label class="abtn abtn-ghost upload-label">
 					<input type="file" accept="image/*" class="hidden" onchange={onUpload} />
 					{uploading ? 'Uploading…' : 'Upload'}
 				</label>
-				<a href="/admin/media" target="_blank" rel="noopener" class="lib-link">
-					Media library →
-				</a>
+				<a href="/admin/media" target="_blank" rel="noopener" class="lib-link"> Media library → </a>
 			</div>
 			{#if uploadError}
 				<p class="err">{uploadError}</p>
@@ -196,7 +204,7 @@
 				<div class="lbl mt">Featured</div>
 				<label class="check">
 					<input type="checkbox" name="isFeatured" bind:checked={isFeatured} />
-					<span>Show on homepage hero</span>
+					<span>Pin to Front Page hero</span>
 				</label>
 				<label class="lbl mt">
 					Featured rank
@@ -213,6 +221,19 @@
 			{/if}
 		</div>
 	</details>
+
+	<fieldset class="checklist">
+		<legend class="kicker">Editorial checklist</legend>
+		<div class="checklist-items">
+			{#each checklistItems as item, i (item)}
+				<label class="checklist-item" class:done={checklist[i]}>
+					<input type="checkbox" bind:checked={checklist[i]} />
+					<span>{item}</span>
+				</label>
+			{/each}
+		</div>
+		<p class="hint">Reminder only — not saved.</p>
+	</fieldset>
 </div>
 
 <style>
@@ -352,5 +373,43 @@
 		font-size: 12px;
 		color: #b3261e;
 		margin: 0;
+	}
+
+	.checklist {
+		margin: 0;
+		padding: 14px 16px;
+		border: 0;
+		border-top: 1px solid var(--color-line);
+		background: #fcfaf5;
+	}
+	.checklist > legend {
+		float: left;
+		width: 100%;
+		padding: 0;
+	}
+	.checklist-items {
+		clear: both;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		margin: 10px 0 8px;
+		font-size: 12.5px;
+	}
+	.checklist-item {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--color-ink-2);
+		cursor: pointer;
+	}
+	.checklist-item input {
+		width: 14px;
+		height: 14px;
+		margin: 0;
+		accent-color: var(--color-leaf);
+	}
+	.checklist-item.done span {
+		color: var(--color-muted);
+		text-decoration: line-through;
 	}
 </style>

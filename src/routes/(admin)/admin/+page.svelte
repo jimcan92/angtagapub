@@ -90,8 +90,8 @@
 				Request editorial access
 			</h2>
 			<p class="byline mt-2 max-w-prose">
-				Your CTU account is registered — but you haven't been added to the editorial board yet.
-				Send this email to your editor:
+				Your CTU account is registered — but you haven't been added to the editorial board yet. Send
+				this email to your editor:
 			</p>
 			<div
 				class="mt-3 inline-block rounded px-3 py-1.5 font-mono text-sm"
@@ -122,9 +122,7 @@
 			<div class="stat">
 				<div class="label">In review</div>
 				<div class="num">{data.counts.pending}</div>
-				<div class="delta {data.counts.pending > 0 ? '' : 'down'}">
-					Awaiting sign-off
-				</div>
+				<div class="delta {data.counts.pending > 0 ? '' : 'down'}">Awaiting sign-off</div>
 			</div>
 			<div class="stat">
 				<div class="label">Drafts</div>
@@ -157,23 +155,22 @@
 							class="flex items-center gap-3 border-b py-2.5 text-[13px]"
 							style="border-color:var(--color-line-2);"
 						>
-							<span
-								class="block h-1.5 w-1.5 rounded-full"
-								style="background:var(--color-orange);"
+							<span class="block h-1.5 w-1.5 rounded-full" style="background:var(--color-orange);"
 							></span>
-							<div class="flex-1 min-w-0">
-								<div class="font-medium truncate" style="color:var(--color-ink);">
+							<div class="min-w-0 flex-1">
+								<div class="truncate font-medium" style="color:var(--color-ink);">
 									{r.title}
 								</div>
-								<div
-									class="mt-0.5 text-[12px] truncate"
-									style="color:var(--color-muted);"
-								>
+								<div class="mt-0.5 truncate text-[12px]" style="color:var(--color-muted);">
 									{r.categoryName} · updated {formatDate(r.updatedAt)}
 								</div>
 							</div>
 							<span class="status status-pending">Review</span>
-							<a href="/admin/posts/{r.id}" class="abtn abtn-ghost" style="padding:5px 10px;font-size:12px;">
+							<a
+								href="/admin/posts/{r.id}"
+								class="abtn abtn-ghost"
+								style="padding:5px 10px;font-size:12px;"
+							>
 								Open
 							</a>
 						</div>
@@ -181,47 +178,93 @@
 				{/if}
 			</div>
 
-			<div class="panel">
-				<div class="panel-head">
-					<div>
-						<h3>Upcoming drafts</h3>
-						<div class="text-[13px]" style="color:var(--color-muted);">
-							Recently edited, not yet submitted.
+			<div class="flex min-w-0 flex-col gap-5">
+				<div class="panel">
+					<div class="panel-head">
+						<div>
+							<h3>This week's schedule</h3>
+							<div class="text-[13px]" style="color:var(--color-muted);">Front-page calendar</div>
 						</div>
+						<a href="/admin/scheduled" class="abtn abtn-ghost">Calendar →</a>
 					</div>
-					<a href="/admin/posts" class="abtn abtn-ghost">All →</a>
+					{#if data.schedule.length === 0}
+						<p class="byline py-6 text-center">Nothing scheduled this week.</p>
+					{:else}
+						{#each data.schedule as s (s.id)}
+							{@const when = new Date(s.publishedAt as Date)}
+							<a
+								href="/admin/posts/{s.id}"
+								class="flex items-center gap-3 border-b py-2.5 text-[13px]"
+								style="border-color:var(--color-line-2);"
+							>
+								<div class="w-10 shrink-0 text-center">
+									<div
+										class="uppercase"
+										style="font-family:var(--font-mono);font-size:9.5px;letter-spacing:0.15em;color:var(--color-muted);"
+									>
+										{when.toLocaleDateString('en-US', { weekday: 'short' })}
+									</div>
+									<div
+										style="font-family:var(--font-display);font-size:22px;font-weight:600;line-height:1;"
+									>
+										{when.getDate()}
+									</div>
+								</div>
+								<div class="min-w-0 flex-1">
+									<div class="truncate text-[13.5px] font-medium">{s.title}</div>
+									<div class="byline">
+										{s.categoryName} desk ·
+										{when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
+									</div>
+								</div>
+								<span class="status status-scheduled">Scheduled</span>
+							</a>
+						{/each}
+					{/if}
 				</div>
-				{#if data.upcoming.length === 0}
-					<p class="byline py-6 text-center">No drafts yet.</p>
-				{:else}
-					{#each data.upcoming as s}
-						{@const day = new Date(s.updatedAt as Date)}
-						<a
-							href="/admin/posts/{s.id}"
-							class="flex items-center gap-3 border-b py-2.5 text-[13px]"
-							style="border-color:var(--color-line-2);"
-						>
-							<div class="w-10 text-center">
-								<div
-									class="uppercase"
-									style="font-family:var(--font-mono);font-size:9.5px;letter-spacing:0.15em;color:var(--color-muted);"
-								>
-									{day.toLocaleDateString('en-US', { weekday: 'short' })}
-								</div>
-								<div
-									style="font-family:var(--font-display);font-size:22px;font-weight:600;line-height:1;"
-								>
-									{day.getDate()}
-								</div>
+
+				<div class="panel">
+					<div class="panel-head">
+						<div>
+							<h3>Upcoming drafts</h3>
+							<div class="text-[13px]" style="color:var(--color-muted);">
+								Recently edited, not yet submitted.
 							</div>
-							<div class="flex-1 min-w-0">
-								<div class="text-[13.5px] font-medium truncate">{s.title}</div>
-								<div class="byline">{s.categoryName} desk</div>
-							</div>
-							<span class="status status-draft">Draft</span>
-						</a>
-					{/each}
-				{/if}
+						</div>
+						<a href="/admin/posts" class="abtn abtn-ghost">All →</a>
+					</div>
+					{#if data.upcoming.length === 0}
+						<p class="byline py-6 text-center">No drafts yet.</p>
+					{:else}
+						{#each data.upcoming as s}
+							{@const day = new Date(s.updatedAt as Date)}
+							<a
+								href="/admin/posts/{s.id}"
+								class="flex items-center gap-3 border-b py-2.5 text-[13px]"
+								style="border-color:var(--color-line-2);"
+							>
+								<div class="w-10 text-center">
+									<div
+										class="uppercase"
+										style="font-family:var(--font-mono);font-size:9.5px;letter-spacing:0.15em;color:var(--color-muted);"
+									>
+										{day.toLocaleDateString('en-US', { weekday: 'short' })}
+									</div>
+									<div
+										style="font-family:var(--font-display);font-size:22px;font-weight:600;line-height:1;"
+									>
+										{day.getDate()}
+									</div>
+								</div>
+								<div class="min-w-0 flex-1">
+									<div class="truncate text-[13.5px] font-medium">{s.title}</div>
+									<div class="byline">{s.categoryName} desk</div>
+								</div>
+								<span class="status status-draft">Draft</span>
+							</a>
+						{/each}
+					{/if}
+				</div>
 			</div>
 		</section>
 
@@ -304,13 +347,11 @@
 							>
 								{i + 1}
 							</div>
-							<div class="flex-1 min-w-0">
-								<div class="text-[13px] font-medium leading-snug truncate">{p.title}</div>
+							<div class="min-w-0 flex-1">
+								<div class="truncate text-[13px] leading-snug font-medium">{p.title}</div>
 								<div class="byline">{p.categoryName}</div>
 							</div>
-							<div
-								style="font-family:var(--font-mono);font-size:12px;color:var(--color-ink);"
-							>
+							<div style="font-family:var(--font-mono);font-size:12px;color:var(--color-ink);">
 								{p.viewCount.toLocaleString()}
 							</div>
 						</div>
@@ -350,10 +391,7 @@
 						class="flex items-start gap-3 border-b py-3 text-[13px]"
 						style="border-color:var(--color-line-2);line-height:1.5;"
 					>
-						<div
-							class="mt-1.5 h-1.5 w-1.5 rounded-full"
-							style="background:var(--color-sea);"
-						></div>
+						<div class="mt-1.5 h-1.5 w-1.5 rounded-full" style="background:var(--color-sea);"></div>
 						<div>
 							<b>Reader</b> commented:
 							<span style="color:var(--color-orange-deep);">"{c.body.slice(0, 80)}"</span>

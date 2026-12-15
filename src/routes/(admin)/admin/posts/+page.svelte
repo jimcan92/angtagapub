@@ -1,11 +1,25 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import { formatDate } from '$lib/utils';
 	import { deskColor } from '$lib/desk';
-	import { Search, Plus, MoreHorizontal } from '@lucide/svelte';
+	import { Search, Plus, MoreHorizontal, X } from '@lucide/svelte';
 
-	let { data } = $props();
+	let { data, form } = $props();
 
-	let activeTab = $state<'all' | 'published' | 'pending' | 'scheduled' | 'draft' | 'archived'>('all');
+	const isEditor = $derived(data.role === 'editor');
+
+	// Bulk selection (editor-only). Only rows visible under the current filter count as selected.
+	let selected = $state<number[]>([]);
+	type BulkMode = 'move' | 'reassign' | 'archive' | 'publish';
+	let bulkMode = $state<BulkMode | null>(null);
+	let bulkBusy = $state(false);
+	let bulkDialog = $state<HTMLDialogElement | null>(null);
+	let moveCategoryId = $state('');
+	let reassignAuthorId = $state('');
+
+	let activeTab = $state<'all' | 'published' | 'pending' | 'scheduled' | 'draft' | 'archived'>(
+		'all'
+	);
 	let q = $state('');
 
 	const filtered = $derived(
@@ -38,6 +52,41 @@
 		{ k: 'archived' as const, l: 'Archived', n: data.counts.archived }
 	]);
 
+	const visibleIds = $derived(new Set(filtered.map((p) => p.id)));
+	const selection = $derived(selected.filter((id) => visibleIds.has(id)));
+	const allSelected = $derived(filtered.length > 0 && selection.length === filtered.length);
+	const someSelected = $derived(selection.length > 0 && !allSelected);
+
+	function toggleAll(checked: boolean) {
+		selected = checked ? filtered.map((p) => p.id) : [];
+	}
+
+	function toggleOne(id: number, checked: boolean) {
+		selected = checked ? [...selected, id] : selected.filter((x) => x !== id);
+	}
+
+	const bulkCopy: Record<BulkMode, { title: string; action: string; submit: string }> = {
+		move: { title: 'Move to desk', action: '?/bulkMove', submit: 'Move posts' },
+		reassign: { title: 'Reassign author', action: '?/bulkReassign', submit: 'Reassign' },
+		archive: { title: 'Archive posts', action: '?/bulkArchive', submit: 'Archive' },
+		publish: { title: 'Publish all', action: '?/bulkPublish', submit: 'Publish all' }
+	};
+
+	function openBulk(mode: BulkMode) {
+		bulkMode = mode;
+		moveCategoryId = '';
+		reassignAuthorId = '';
+		bulkDialog?.showModal();
+	}
+
+	function closeBulk() {
+		bulkDialog?.close();
+	}
+
+	function plural(n: number) {
+		return `${n} ${n === 1 ? 'post' : 'posts'}`;
+	}
+
 	function statusLabel(s: string) {
 		if (s === 'pending') return 'Review';
 		return s.charAt(0).toUpperCase() + s.slice(1);
@@ -69,9 +118,27 @@
 		</div>
 	</header>
 
+	{#if form?.bulk}
+		<div
+			class="mb-3.5 rounded-lg border px-3.5 py-2.5 text-[13px]"
+			style="background:#eef6ee;border-color:#cfe3cf;color:var(--color-leaf);"
+			role="status"
+		>
+			{form.bulk}
+		</div>
+	{:else if form?.error}
+		<div
+			class="mb-3.5 rounded-lg border px-3.5 py-2.5 text-[13px]"
+			style="background:#fef1f0;border-color:#f4c8c4;color:#b3261e;"
+			role="alert"
+		>
+			{form.error}
+		</div>
+	{/if}
+
 	<!-- Status tabs — horizontal scroll on mobile -->
-	<div class="mb-3.5 -mx-4 overflow-x-auto sm:mx-0">
-		<div class="flex gap-0 border-b min-w-max px-4 sm:px-0" style="border-color:var(--color-line);">
+	<div class="-mx-4 mb-3.5 overflow-x-auto sm:mx-0">
+		<div class="flex min-w-max gap-0 border-b px-4 sm:px-0" style="border-color:var(--color-line);">
 			{#each tabs as t}
 				{@const active = activeTab === t.k}
 				<button
@@ -189,8 +256,20 @@
 			<table class="w-full border-collapse text-[13px]" style="min-width:760px;">
 				<thead>
 					<tr>
-						<th class="pl-5 text-left" style="width:32px;padding:10px 12px;">
-							<input type="checkbox" />
+						<th
+							class="pl-5 text-left"
+							style="width:32px;padding:10px 12px;border-bottom:1px solid var(--color-line);"
+						>
+							{#if isEditor}
+								<input
+									type="checkbox"
+									aria-label="Select all visible posts"
+									checked={allSelected}
+									indeterminate={someSelected}
+									disabled={filtered.length === 0}
+									onchange={(e) => toggleAll(e.currentTarget.checked)}
+								/>
+							{/if}
 						</th>
 						{#each ['Title', 'Desk', 'Author', 'Status', 'Updated', 'Reads', ''] as h}
 							<th
@@ -206,12 +285,19 @@
 					{#each filtered as p (p.id)}
 						<tr style="border-bottom:1px solid var(--color-line-2);" class="hover:bg-[#FBF7EE]">
 							<td class="pl-5" style="padding:14px 12px;">
-								<input type="checkbox" />
+								{#if isEditor}
+									<input
+										type="checkbox"
+										aria-label="Select “{p.title}”"
+										checked={selection.includes(p.id)}
+										onchange={(e) => toggleOne(p.id, e.currentTarget.checked)}
+									/>
+								{/if}
 							</td>
 							<td style="padding:14px 12px;">
 								<div class="flex items-center gap-3">
 									<div
-										class="rounded shrink-0"
+										class="shrink-0 rounded"
 										style="width:46px;height:34px;background:linear-gradient(135deg, {deskColor(
 											p.categorySlug
 										)}33, {deskColor(p.categorySlug)}66);"
@@ -288,4 +374,165 @@
 			</div>
 		</div>
 	</div>
+	{#if isEditor && selection.length > 0}
+		<div
+			class="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3.5 overflow-x-auto rounded-[10px] px-4 py-2.5 text-[13px] text-white"
+			style="background:var(--color-ink);box-shadow:0 6px 20px rgba(0,0,0,0.18);"
+			role="toolbar"
+			aria-label="Bulk actions"
+		>
+			<span
+				class="shrink-0 uppercase"
+				style="font-family:var(--font-mono);font-size:11px;letter-spacing:0.1em;color:rgba(255,255,255,0.5);"
+			>
+				{selection.length} selected
+			</span>
+			<span class="h-[18px] w-px shrink-0" style="background:rgba(255,255,255,0.15);"></span>
+			<button type="button" class="shrink-0 hover:underline" onclick={() => openBulk('move')}>
+				Move to desk
+			</button>
+			<button type="button" class="shrink-0 hover:underline" onclick={() => openBulk('reassign')}>
+				Reassign author
+			</button>
+			<button type="button" class="shrink-0 hover:underline" onclick={() => openBulk('archive')}>
+				Archive
+			</button>
+			<button
+				type="button"
+				class="shrink-0 hover:underline"
+				style="color:var(--color-orange);"
+				onclick={() => openBulk('publish')}
+			>
+				Publish all
+			</button>
+			<button
+				type="button"
+				class="shrink-0 rounded p-0.5"
+				style="color:rgba(255,255,255,0.6);"
+				aria-label="Clear selection"
+				onclick={() => (selected = [])}
+			>
+				<X class="h-4 w-4" />
+			</button>
+		</div>
+	{/if}
+
+	<dialog
+		bind:this={bulkDialog}
+		class="bulk-dialog"
+		aria-labelledby="bulk-dialog-title"
+		onclose={() => (bulkMode = null)}
+	>
+		{#if bulkMode}
+			{@const copy = bulkCopy[bulkMode]}
+			<form
+				method="post"
+				action={copy.action}
+				use:enhance={() => {
+					bulkBusy = true;
+					return async ({ result, update }) => {
+						await update();
+						bulkBusy = false;
+						if (result.type === 'success') selected = [];
+						closeBulk();
+					};
+				}}
+			>
+				<h2
+					id="bulk-dialog-title"
+					class="text-lg"
+					style="font-family:var(--font-display);font-weight:600;letter-spacing:-0.01em;"
+				>
+					{copy.title}
+				</h2>
+
+				{#each selection as id (id)}
+					<input type="hidden" name="ids" value={id} />
+				{/each}
+
+				{#if bulkMode === 'move'}
+					<label class="mt-4 block text-[13px]" for="bulk-category">
+						Move {plural(selection.length)} to
+					</label>
+					<select
+						id="bulk-category"
+						name="categoryId"
+						bind:value={moveCategoryId}
+						required
+						class="bulk-input mt-1.5"
+					>
+						<option value="" disabled>Choose a desk…</option>
+						{#each data.categories as c (c.id)}
+							<option value={String(c.id)}>{c.name}</option>
+						{/each}
+					</select>
+				{:else if bulkMode === 'reassign'}
+					<label class="mt-4 block text-[13px]" for="bulk-author">
+						New author for {plural(selection.length)}
+					</label>
+					<select
+						id="bulk-author"
+						name="authorId"
+						bind:value={reassignAuthorId}
+						required
+						class="bulk-input mt-1.5"
+					>
+						<option value="" disabled>Choose a board member…</option>
+						{#each data.members as m (m.userId)}
+							<option value={m.userId}>
+								{m.name} · {m.role === 'editor' ? 'Editor' : 'Writer'}
+							</option>
+						{/each}
+					</select>
+				{:else if bulkMode === 'archive'}
+					<p class="mt-3 text-[13px]" style="color:var(--color-ink-2);">
+						Archive {plural(selection.length)}? Archived posts are removed from the public site.
+					</p>
+				{:else}
+					<p class="mt-3 text-[13px]" style="color:var(--color-ink-2);">
+						Publish {plural(selection.length)}? Posts without a publish date go live now; scheduled
+						dates are kept.
+					</p>
+				{/if}
+
+				<div class="mt-5 flex justify-end gap-2">
+					<button type="button" class="abtn abtn-ghost" onclick={closeBulk} disabled={bulkBusy}>
+						Cancel
+					</button>
+					<button type="submit" class="abtn abtn-primary" disabled={bulkBusy}>
+						{bulkBusy ? 'Working…' : copy.submit}
+					</button>
+				</div>
+			</form>
+		{/if}
+	</dialog>
 </div>
+
+<style>
+	.bulk-dialog {
+		width: min(420px, calc(100vw - 2rem));
+		margin: auto;
+		padding: 20px;
+		border: 1px solid var(--color-line);
+		border-radius: 10px;
+		background: #fff;
+		color: var(--color-ink);
+	}
+	.bulk-dialog::backdrop {
+		background: rgba(20, 20, 20, 0.4);
+	}
+	.bulk-input {
+		width: 100%;
+		padding: 8px 10px;
+		font-family: inherit;
+		font-size: 13px;
+		border: 1px solid var(--color-line);
+		border-radius: 6px;
+		background: #fcfaf5;
+		color: var(--color-ink);
+	}
+	.bulk-input:focus {
+		outline: 2px solid var(--color-orange);
+		outline-offset: -1px;
+	}
+</style>

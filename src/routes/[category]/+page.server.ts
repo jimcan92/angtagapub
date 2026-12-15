@@ -1,6 +1,8 @@
 import { db } from '$lib/server/db';
-import { post, category } from '$lib/server/db/schema';
-import { and, desc, eq, lte } from 'drizzle-orm';
+import { post, category, editorialMember } from '$lib/server/db/schema';
+import { authDb } from '$lib/server/db/auth-db';
+import { user as authUser } from '$lib/server/db/auth.schema.mysql';
+import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { error } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
@@ -31,5 +33,40 @@ export const load: PageServerLoad = async ({ params }) => {
 		.orderBy(desc(post.publishedAt))
 		.limit(40);
 
-	return { category: cat, posts };
+	// Desk contributors: editorial members with the most live posts in this desk.
+	const topAuthors = await db
+		.select({
+			userId: post.authorId,
+			role: editorialMember.role,
+			displayName: editorialMember.displayName,
+			postCount: sql<number>`COUNT(*)`
+		})
+		.from(post)
+		.innerJoin(editorialMember, eq(post.authorId, editorialMember.userId))
+		.where(
+			and(
+				eq(post.categoryId, cat.id),
+				eq(post.status, 'published'),
+				lte(post.publishedAt, new Date())
+			)
+		)
+		.groupBy(post.authorId, editorialMember.role, editorialMember.displayName)
+		.orderBy(desc(sql`COUNT(*)`))
+		.limit(3);
+
+	const missingNames = topAuthors.filter((a) => !a.displayName).map((a) => a.userId);
+	const users = missingNames.length
+		? await authDb.query.user.findMany({ where: inArray(authUser.id, missingNames) })
+		: [];
+	const userNames = new Map(users.map((u) => [u.id, u.name]));
+
+	const contributors = topAuthors
+		.map((a) => ({
+			userId: a.userId,
+			name: a.displayName || userNames.get(a.userId) || '',
+			role: a.role === 'editor' ? 'Editor' : 'Writer'
+		}))
+		.filter((a) => a.name);
+
+	return { category: cat, posts, contributors };
 };

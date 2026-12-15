@@ -1,11 +1,16 @@
 import { db } from '$lib/server/db';
-import { post, category, type PostStatus } from '$lib/server/db/schema';
+import { post, category, editorialMember, type PostStatus } from '$lib/server/db/schema';
 import { authDb } from '$lib/server/db/auth-db';
 import { user as authUser } from '$lib/server/db/auth.schema.mysql';
-import { desc, eq, inArray, sql } from 'drizzle-orm';
-import type { PageServerLoad } from './$types';
+import { requireEditor, requireMember } from '$lib/server/members';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { fail } from '@sveltejs/kit';
+import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async () => {
+const MAX_BULK = 200;
+
+export const load: PageServerLoad = async ({ locals }) => {
+	requireMember(locals);
 	const rows = await db
 		.select({
 			id: post.id,
@@ -46,8 +51,39 @@ export const load: PageServerLoad = async () => {
 		authorName: authorMap.get(r.authorId) ?? 'Editorial Board'
 	}));
 
+	// Targets for bulk "Move to desk" / "Reassign author".
+	const categories = await db
+		.select({ id: category.id, name: category.name })
+		.from(category)
+		.orderBy(asc(category.sortOrder));
+	const memberRows = await db
+		.select({
+			userId: editorialMember.userId,
+			displayName: editorialMember.displayName,
+			role: editorialMember.role
+		})
+		.from(editorialMember);
+	const memberUsers = memberRows.length
+		? await authDb.query.user.findMany({
+				where: inArray(
+					authUser.id,
+					memberRows.map((m) => m.userId)
+				)
+			})
+		: [];
+	const memberNames = new Map(memberUsers.map((u) => [u.id, u.name]));
+	const members = memberRows
+		.map((m) => ({
+			userId: m.userId,
+			name: m.displayName || memberNames.get(m.userId) || m.userId,
+			role: m.role
+		}))
+		.sort((a, b) => a.name.localeCompare(b.name));
+
 	return {
 		posts,
+		categories,
+		members,
 		counts: {
 			all: Number(counts?.all ?? 0),
 			drafts: Number(counts?.drafts ?? 0),
@@ -56,4 +92,73 @@ export const load: PageServerLoad = async () => {
 			archived: Number(counts?.archived ?? 0)
 		}
 	};
+};
+
+function parseIds(fd: FormData): number[] | null {
+	const ids = Array.from(
+		new Set(
+			fd
+				.getAll('ids')
+				.map((v) => Number(v))
+				.filter((n) => Number.isInteger(n) && n > 0)
+		)
+	);
+	if (ids.length === 0 || ids.length > MAX_BULK) return null;
+	return ids;
+}
+
+const idsError = `Select between 1 and ${MAX_BULK} posts`;
+
+export const actions: Actions = {
+	bulkMove: async ({ request, locals }) => {
+		requireEditor(locals);
+		const fd = await request.formData();
+		const ids = parseIds(fd);
+		if (!ids) return fail(400, { error: idsError });
+		const categoryId = Number(fd.get('categoryId'));
+		if (!Number.isInteger(categoryId) || categoryId <= 0) {
+			return fail(400, { error: 'Choose a desk' });
+		}
+		const cat = await db.query.category.findFirst({ where: eq(category.id, categoryId) });
+		if (!cat) return fail(400, { error: 'Desk not found' });
+		await db.update(post).set({ categoryId }).where(inArray(post.id, ids));
+		return { bulk: `Moved ${ids.length} ${ids.length === 1 ? 'post' : 'posts'} to ${cat.name}` };
+	},
+	bulkReassign: async ({ request, locals }) => {
+		requireEditor(locals);
+		const fd = await request.formData();
+		const ids = parseIds(fd);
+		if (!ids) return fail(400, { error: idsError });
+		const authorId = String(fd.get('authorId') ?? '').trim();
+		if (!authorId) return fail(400, { error: 'Choose an author' });
+		const member = await db.query.editorialMember.findFirst({
+			where: eq(editorialMember.userId, authorId)
+		});
+		if (!member) return fail(400, { error: 'Author must be an editorial board member' });
+		await db.update(post).set({ authorId }).where(inArray(post.id, ids));
+		return { bulk: `Reassigned ${ids.length} ${ids.length === 1 ? 'post' : 'posts'}` };
+	},
+	bulkArchive: async ({ request, locals }) => {
+		requireEditor(locals);
+		const fd = await request.formData();
+		const ids = parseIds(fd);
+		if (!ids) return fail(400, { error: idsError });
+		await db.update(post).set({ status: 'archived' }).where(inArray(post.id, ids));
+		return { bulk: `Archived ${ids.length} ${ids.length === 1 ? 'post' : 'posts'}` };
+	},
+	bulkPublish: async ({ request, locals }) => {
+		requireEditor(locals);
+		const fd = await request.formData();
+		const ids = parseIds(fd);
+		if (!ids) return fail(400, { error: idsError });
+		// Keep any existing (possibly scheduled) publish date; only stamp posts that never had one.
+		await db.transaction(async (tx) => {
+			await tx
+				.update(post)
+				.set({ publishedAt: new Date() })
+				.where(and(inArray(post.id, ids), isNull(post.publishedAt)));
+			await tx.update(post).set({ status: 'published' }).where(inArray(post.id, ids));
+		});
+		return { bulk: `Published ${ids.length} ${ids.length === 1 ? 'post' : 'posts'}` };
+	}
 };
