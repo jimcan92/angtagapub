@@ -1,3 +1,4 @@
+import { redirect } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { auth } from '$lib/server/auth';
 
@@ -48,5 +49,6 @@ async function signOut(request: Request) {
 	return new Response(null, { status: 302, headers });
 }
 
-export const GET: RequestHandler = async ({ request }) => signOut(request);
+// Signing out changes state, so it is POST only (form posts get SvelteKit's CSRF origin check).
+export const GET: RequestHandler = () => redirect(303, '/');
 export const POST: RequestHandler = async ({ request }) => signOut(request);

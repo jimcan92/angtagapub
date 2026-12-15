@@ -200,10 +200,12 @@
 				<ExternalLink class="h-3 w-3" />
 				View site
 			</a>
-			<a href="/logout" class="flex items-center gap-1 hover:text-white">
-				<LogOut class="h-3 w-3" />
-				Sign out
-			</a>
+			<form method="POST" action="/logout">
+				<button type="submit" class="flex cursor-pointer items-center gap-1 hover:text-white">
+					<LogOut class="h-3 w-3" />
+					Sign out
+				</button>
+			</form>
 		</div>
 	</aside>
 

@@ -6,7 +6,7 @@ import type { Actions } from './$types';
 
 export const actions: Actions = {
 	default: async ({ request, getClientAddress }) => {
-		const ip = getClientAddress();
+		const ip = request.headers.get('cf-connecting-ip') || getClientAddress();
 		if (!checkRate(`tip:${ip}`, 5, 60 * 60 * 1000)) {
 			return fail(429, { error: 'Too many tips from this address. Try again later.' });
 		}

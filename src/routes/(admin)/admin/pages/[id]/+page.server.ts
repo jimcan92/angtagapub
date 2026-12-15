@@ -1,6 +1,7 @@
 import { db } from '$lib/server/db';
 import { page } from '$lib/server/db/schema';
 import { requireMember, requireEditor } from '$lib/server/members';
+import { sanitizeHtml } from '$lib/server/sanitize-html';
 import { slugify, uniqueSlug } from '$lib/slug';
 import { eq, ne } from 'drizzle-orm';
 import { error, fail, redirect } from '@sveltejs/kit';
@@ -22,7 +23,7 @@ async function applyEdits(id: number, fd: FormData) {
 	const baseSlug = slugify(slugInput || title) || 'page';
 	const others = await db.select({ slug: page.slug }).from(page).where(ne(page.id, id));
 	const finalSlug = uniqueSlug(baseSlug, others.map((r) => r.slug));
-	const body = String(fd.get('body') ?? '');
+	const body = sanitizeHtml(String(fd.get('body') ?? ''));
 	await db
 		.update(page)
 		.set({ title, slug: finalSlug, body })
@@ -34,6 +35,10 @@ export const actions: Actions = {
 	save: async ({ params, request, locals }) => {
 		const { userId } = requireMember(locals);
 		const id = Number(params.id);
+		const current = await db.query.page.findFirst({ where: eq(page.id, id) });
+		if (!current) error(404, 'Page not found');
+		// A live page can only be changed by an editor.
+		if (current.status === 'published') requireEditor(locals);
 		const fd = await request.formData();
 		const res = await applyEdits(id, fd);
 		if (!res.ok) return fail(400, { error: res.error });

@@ -2,6 +2,8 @@ import { db } from '$lib/server/db';
 import { post, category, comment, reaction } from '$lib/server/db/schema';
 import { authDb } from '$lib/server/db/auth-db';
 import { user as authUser } from '$lib/server/db/auth.schema.mysql';
+import { checkRate } from '$lib/server/rate-limit';
+import { sanitizeHtml } from '$lib/server/sanitize-html';
 import { and, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import { error, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
@@ -85,7 +87,8 @@ export const load: PageServerLoad = async ({ params }) => {
 
 	return {
 		category: cat,
-		article,
+		// Rendered with {@html}: sanitise on the way out so rows saved before the sanitizer are covered.
+		article: { ...article, body: sanitizeHtml(article.body) },
 		authorName,
 		authorImage,
 		related,
@@ -97,6 +100,9 @@ export const load: PageServerLoad = async ({ params }) => {
 export const actions: Actions = {
 	comment: async ({ params, request, locals }) => {
 		if (!locals.user) return fail(401, { error: 'Sign in to comment' });
+		if (!checkRate(`comment:${locals.user.id}`, 10, 10 * 60 * 1000)) {
+			return fail(429, { error: 'Too many comments. Try again in a few minutes.' });
+		}
 		const cat = await db.query.category.findFirst({ where: eq(category.slug, params.category) });
 		if (!cat) return fail(404, { error: 'Section not found' });
 		const article = await db.query.post.findFirst({

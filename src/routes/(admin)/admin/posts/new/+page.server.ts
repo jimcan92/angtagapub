@@ -1,6 +1,7 @@
 import { db } from '$lib/server/db';
 import { category, post } from '$lib/server/db/schema';
 import { requireMember } from '$lib/server/members';
+import { sanitizeHtml } from '$lib/server/sanitize-html';
 import { slugify, uniqueSlug } from '$lib/slug';
 import { asc, eq } from 'drizzle-orm';
 import { fail, redirect } from '@sveltejs/kit';
@@ -33,7 +34,7 @@ export const actions: Actions = {
 		const subtitle = String(fd.get('subtitle') ?? '').trim() || null;
 		const excerpt = String(fd.get('excerpt') ?? '').trim() || null;
 		const coverImageUrl = String(fd.get('coverImageUrl') ?? '').trim() || null;
-		const body = String(fd.get('body') ?? '');
+		const body = sanitizeHtml(String(fd.get('body') ?? ''));
 
 		const [res] = await db
 			.insert(post)

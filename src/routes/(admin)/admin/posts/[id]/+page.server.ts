@@ -1,6 +1,7 @@
 import { db } from '$lib/server/db';
 import { category, post } from '$lib/server/db/schema';
 import { requireEditor, requireMember } from '$lib/server/members';
+import { sanitizeHtml } from '$lib/server/sanitize-html';
 import { slugify, uniqueSlug } from '$lib/slug';
 import { archivePost, publishPost, submitForReview } from '$lib/server/post';
 import { asc, eq, ne } from 'drizzle-orm';
@@ -58,7 +59,7 @@ async function applyEdits(id: number, fd: FormData, allowMeta: boolean) {
 	const subtitle = String(fd.get('subtitle') ?? '').trim() || null;
 	const excerpt = String(fd.get('excerpt') ?? '').trim() || null;
 	const coverImageUrl = String(fd.get('coverImageUrl') ?? '').trim() || null;
-	const body = String(fd.get('body') ?? '');
+	const body = sanitizeHtml(String(fd.get('body') ?? ''));
 
 	const update: Record<string, unknown> = {
 		title,
@@ -86,6 +87,9 @@ export const actions: Actions = {
 		const id = Number(params.id);
 		const row = await loadPostOr404(id);
 		if (!canEdit(role, row, userId)) error(403, 'Not your post');
+		if (role !== 'editor' && row.status === 'published') {
+			return fail(403, { error: 'Only an editor can change a published post' });
+		}
 		const fd = await request.formData();
 		const res = await applyEdits(id, fd, role === 'editor');
 		if (!res.ok) return fail(400, { error: res.error });
@@ -96,6 +100,9 @@ export const actions: Actions = {
 		const id = Number(params.id);
 		const row = await loadPostOr404(id);
 		if (!canEdit(role, row, userId)) error(403, 'Not your post');
+		if (role !== 'editor' && row.status === 'published') {
+			return fail(403, { error: 'Only an editor can change a published post' });
+		}
 		const fd = await request.formData();
 		const res = await applyEdits(id, fd, role === 'editor');
 		if (!res.ok) return fail(400, { error: res.error });

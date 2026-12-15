@@ -1,18 +1,19 @@
 <script lang="ts">
-	import { formatDate } from '$lib/utils';
-	import { deskTagClass } from '$lib/desk';
 	import Wordmark from '$lib/components/Wordmark.svelte';
+	import { deskTagClass } from '$lib/desk';
+	import { formatDate } from '$lib/utils';
 
 	let { data } = $props();
 
 	const hero = $derived(data.featured[0] ?? data.latest[0]);
 	const sideRail = $derived(
-		(data.featured.length > 1 ? data.featured.slice(1) : data.latest.filter((p) => p.id !== hero?.id)).slice(0, 3)
+		(data.featured.length > 1
+			? data.featured.slice(1)
+			: data.latest.filter((p) => p.id !== hero?.id)
+		).slice(0, 3)
 	);
 	const grid = $derived(
-		data.latest
-			.filter((p) => p.id !== hero?.id && !sideRail.some((s) => s.id === p.id))
-			.slice(0, 3)
+		data.latest.filter((p) => p.id !== hero?.id && !sideRail.some((s) => s.id === p.id)).slice(0, 3)
 	);
 </script>
 
@@ -26,19 +27,23 @@
 	</section>
 {:else}
 	<!-- Masthead row -->
-	<section class="flex flex-col items-center gap-3 px-4 pt-6 sm:px-6 sm:pt-8 lg:px-9">
-		<div
+	<section class="flex flex-col items-center px-4 pt-6 sm:px-6 sm:pt-8 lg:px-9">
+		<!-- <div
 			class="text-center text-[10px] uppercase sm:text-[10.5px]"
 			style="font-family:var(--font-mono);letter-spacing:0.18em;color:var(--color-muted);"
 		>
 			{data.settings.tagline}
-		</div>
-		<Wordmark mobileHeight={30} height={48} />
+		</div> -->
+		<Wordmark mobileHeight={34} height={64} />
 		<div
-			class="mx-auto w-full max-w-7xl pb-4 text-center text-[9px] uppercase sm:text-[10px]"
-			style="font-family:var(--font-mono);letter-spacing:0.18em;color:var(--color-muted);border-bottom:2px solid var(--color-ink);"
+			class="mx-auto w-full max-w-7xl text-center font-display text-lg tracking-wide uppercase sm:text-2xl lg:text-3xl"
 		>
-			Official Student Publication · CTU – Moalboal Campus
+			THE OFFICIAL STUDENT PUBLICATION
+		</div>
+		<div
+			class="mx-auto w-full max-w-7xl text-center font-display text-[11px] tracking-wide uppercase sm:text-base lg:text-xl"
+		>
+			CEBU TECHNOLOGICAL UNIVERSITY – MOALBOAL CAMPUS
 		</div>
 	</section>
 
@@ -46,7 +51,10 @@
 	<section class="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8 lg:px-9">
 		<div class="grid gap-8 lg:grid-cols-[1.5fr_1fr] lg:gap-10">
 			<a href="/{hero.categorySlug}/{hero.slug}" class="group block">
-				<div class="overflow-hidden rounded-md" style="aspect-ratio:16/10;background:var(--color-paper-2);">
+				<div
+					class="overflow-hidden rounded-md"
+					style="aspect-ratio:16/10;background:var(--color-paper-2);"
+				>
 					{#if hero.coverImageUrl}
 						<img
 							src={hero.coverImageUrl}
@@ -150,10 +158,7 @@
 						<span class="tag {deskTagClass(p.categorySlug)}">{p.categoryName}</span>
 						<h3 class="headline text-xl" style="letter-spacing:-0.015em;">{p.title}</h3>
 						{#if p.excerpt}
-							<p
-								class="line-clamp-3 text-sm"
-								style="color:var(--color-ink-2);line-height:1.5;"
-							>
+							<p class="line-clamp-3 text-sm" style="color:var(--color-ink-2);line-height:1.5;">
 								{p.excerpt}
 							</p>
 						{/if}
@@ -165,7 +170,9 @@
 	{/if}
 
 	<!-- Editorial cartoon + Most read -->
-	<section class="mx-auto mt-10 mb-12 grid max-w-7xl gap-8 px-4 sm:px-6 lg:mt-12 lg:mb-16 lg:gap-9 lg:px-9 lg:grid-cols-[1.4fr_1fr]">
+	<section
+		class="mx-auto mt-10 mb-12 grid max-w-7xl gap-8 px-4 sm:px-6 lg:mt-12 lg:mb-16 lg:grid-cols-[1.4fr_1fr] lg:gap-9 lg:px-9"
+	>
 		<div class="rounded-lg p-5 text-white sm:p-7 lg:p-8" style="background:var(--color-orange);">
 			<div
 				class="text-[10.5px] uppercase opacity-80"
@@ -187,13 +194,7 @@
 			</div>
 			<div class="mt-4 flex items-center justify-between text-xs">
 				<span>A weekly column from the Art desk.</span>
-				<a
-					href="/"
-					class="border-b"
-					style="border-color:rgba(255,255,255,0.5)"
-				>
-					View archive →
-				</a>
+				<a href="/" class="border-b" style="border-color:rgba(255,255,255,0.5)"> View archive → </a>
 			</div>
 		</div>
 

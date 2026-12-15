@@ -1,10 +1,10 @@
 @import 'tailwindcss';
 
-/* Newsreader + DM Sans + JetBrains Mono are loaded via <link> in app.html */
+/* Gelasio + DM Sans + JetBrains Mono are loaded via <link> in app.html */
 
 @theme {
 	--font-sans: 'DM Sans', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-	--font-display: 'Newsreader', 'Source Serif 4', Georgia, serif;
+	--font-display: 'Gelasio', Georgia, serif;
 	--font-mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
 
 	/* Brand palette — pulled from /tmp/.../styles.css */
@@ -296,7 +296,9 @@
 		border-radius: 999px;
 		font-size: 13px;
 		font-weight: 500;
-		transition: background 0.15s ease, color 0.15s ease;
+		transition:
+			background 0.15s ease,
+			color 0.15s ease;
 	}
 	.btn-primary {
 		background: var(--color-ink);

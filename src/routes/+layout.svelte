@@ -63,7 +63,9 @@
 				{/if}
 				{#if data.user}
 					<a href="/admin" class="hover:text-white">Editorial</a>
-					<a href="/logout" class="hidden hover:text-white sm:inline">Sign out</a>
+					<form method="POST" action="/logout" class="hidden sm:inline">
+						<button type="submit" class="cursor-pointer uppercase hover:text-white">Sign out</button>
+					</form>
 				{:else}
 					<a href="/login" class="hover:text-white">Sign in</a>
 				{/if}

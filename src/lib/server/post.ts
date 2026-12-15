@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, gt } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { post } from '$lib/server/db/schema';
 
@@ -10,8 +10,12 @@ export async function publishPost(postId: number, publishedAt: Date = new Date()
 	await db.update(post).set({ status: 'published', publishedAt }).where(eq(post.id, postId));
 }
 
+// Only touches posts that are actually scheduled (published with a future date), never live ones.
 export async function unschedulePost(postId: number) {
-	await db.update(post).set({ status: 'draft', publishedAt: null }).where(eq(post.id, postId));
+	await db
+		.update(post)
+		.set({ status: 'draft', publishedAt: null })
+		.where(and(eq(post.id, postId), eq(post.status, 'published'), gt(post.publishedAt, new Date())));
 }
 
 export async function archivePost(postId: number) {

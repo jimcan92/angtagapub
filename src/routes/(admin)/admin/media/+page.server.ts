@@ -24,12 +24,15 @@ export const actions: Actions = {
 		return { ok: true };
 	},
 	delete: async ({ request, locals }) => {
-		requireMember(locals);
+		const { userId, role } = requireMember(locals);
 		const fd = await request.formData();
 		const id = Number(fd.get('id'));
 		if (!id) return fail(400, { error: 'Missing id' });
 		const row = await db.query.media.findFirst({ where: eq(media.id, id) });
 		if (!row) return fail(404, { error: 'Not found' });
+		if (role !== 'editor' && row.uploadedBy !== userId) {
+			return fail(403, { error: 'Only the uploader or an editor can delete this file' });
+		}
 		if (row.url.startsWith('/uploads/')) {
 			const rel = row.url.replace(/^\/+/, '');
 			const abs = path.join(process.cwd(), 'static', rel);

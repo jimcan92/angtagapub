@@ -1,5 +1,5 @@
 <script lang="ts">
-	import LogoBadge from './LogoBadge.svelte';
+	import { FISH_PATH, FISH_VIEWBOX } from '$lib/assets/fish';
 
 	let {
 		height = 48,
@@ -9,21 +9,28 @@
 </script>
 
 <div
-	class="ang-taga-wordmark flex items-center justify-center gap-3 sm:gap-4"
+	class="ang-taga-wordmark flex items-end justify-center"
 	style="color:{color};--wm-size:{mobileHeight}px;--wm-size-sm:{height}px;"
 >
 	<span>ANG</span>
-	<LogoBadge size={Math.round(mobileHeight * 1.05)} />
+	<svg class="ang-taga-fish" viewBox={FISH_VIEWBOX} fill="var(--color-orange)" aria-hidden="true">
+		<path fill-rule="evenodd" d={FISH_PATH} />
+	</svg>
 	<span>TAGA</span>
 </div>
 
 <style>
 	.ang-taga-wordmark {
-		font-family: var(--font-display);
-		font-weight: 600;
+		font-family: 'Gelasio', Georgia, 'Times New Roman', serif;
 		font-size: var(--wm-size);
 		letter-spacing: 0.04em;
 		line-height: 1;
+	}
+	.ang-taga-fish {
+		height: 2em;
+		width: 2em;
+		flex-shrink: 0;
+		display: block;
 	}
 	@media (min-width: 640px) {
 		.ang-taga-wordmark {

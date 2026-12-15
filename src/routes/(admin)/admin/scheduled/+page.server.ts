@@ -1,6 +1,6 @@
 import { db } from '$lib/server/db';
 import { post, category } from '$lib/server/db/schema';
-import { requireMember } from '$lib/server/members';
+import { requireEditor, requireMember } from '$lib/server/members';
 import { unschedulePost } from '$lib/server/post';
 import { and, asc, eq, gt } from 'drizzle-orm';
 import { fail } from '@sveltejs/kit';
@@ -27,7 +27,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 
 export const actions: Actions = {
 	unschedule: async ({ request, locals }) => {
-		requireMember(locals);
+		requireEditor(locals);
 		const fd = await request.formData();
 		const id = Number(fd.get('id'));
 		if (!id) return fail(400, { error: 'Missing post id' });

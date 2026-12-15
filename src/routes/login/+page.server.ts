@@ -3,12 +3,7 @@ import { env } from '$env/dynamic/private';
 import type { PageServerLoad } from './$types';
 
 function accountsUrl() {
-	return (
-		env.ACCOUNTS_URL ??
-		(import.meta.env.DEV
-			? 'https://dev-accounts.ctu-moalboal.online'
-			: 'https://accounts.ctu-moalboal.online')
-	);
+	return env.ACCOUNTS_URL ?? 'https://accounts.ctu-moalboal.online';
 }
 
 function callbackUrl() {
