@@ -5,14 +5,19 @@ import { user as authUser } from '$lib/server/db/auth.schema.mysql';
 import { checkRate } from '$lib/server/rate-limit';
 import { sanitizeHtml } from '$lib/server/sanitize-html';
 import { and, desc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
-import { error, fail } from '@sveltejs/kit';
+import { LEGACY_DESK_SLUGS } from '$lib/desk';
+import { error, redirect, fail } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const cat = await db.query.category.findFirst({
 		where: eq(category.slug, params.category)
 	});
-	if (!cat) error(404, 'Section not found');
+	if (!cat) {
+		const renamed = LEGACY_DESK_SLUGS[params.category];
+		if (renamed) redirect(301, `/${renamed}/${params.slug}`);
+		error(404, 'Section not found');
+	}
 
 	const article = await db.query.post.findFirst({
 		where: and(
@@ -106,7 +111,11 @@ export const actions: Actions = {
 		const cat = await db.query.category.findFirst({ where: eq(category.slug, params.category) });
 		if (!cat) return fail(404, { error: 'Section not found' });
 		const article = await db.query.post.findFirst({
-			where: and(eq(post.slug, params.slug), eq(post.categoryId, cat.id), eq(post.status, 'published'))
+			where: and(
+				eq(post.slug, params.slug),
+				eq(post.categoryId, cat.id),
+				eq(post.status, 'published')
+			)
 		});
 		if (!article) return fail(404, { error: 'Article not found' });
 		const fd = await request.formData();
@@ -126,7 +135,11 @@ export const actions: Actions = {
 		const cat = await db.query.category.findFirst({ where: eq(category.slug, params.category) });
 		if (!cat) return fail(404, { error: 'Section not found' });
 		const article = await db.query.post.findFirst({
-			where: and(eq(post.slug, params.slug), eq(post.categoryId, cat.id), eq(post.status, 'published'))
+			where: and(
+				eq(post.slug, params.slug),
+				eq(post.categoryId, cat.id),
+				eq(post.status, 'published')
+			)
 		});
 		if (!article) return fail(404, { error: 'Article not found' });
 		const existing = await db.query.reaction.findFirst({

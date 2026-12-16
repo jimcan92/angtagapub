@@ -1,5 +1,14 @@
 // Maps category slugs to the tag/desk colors used in the design system.
 
+/** Old Bisaya desk slugs, renamed to English on 2026-12-16. Kept so old links redirect. */
+export const LEGACY_DESK_SLUGS: Record<string, string> = {
+	balita: 'news',
+	lantugi: 'opinion',
+	dula: 'sports',
+	sugilanon: 'features',
+	kampus: 'campus'
+};
+
 export function deskTagClass(slug?: string | null): string {
 	if (!slug) return 'tag-default';
 	const s = slug.toLowerCase();

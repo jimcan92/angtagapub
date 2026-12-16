@@ -3,14 +3,19 @@ import { post, category, editorialMember } from '$lib/server/db/schema';
 import { authDb } from '$lib/server/db/auth-db';
 import { user as authUser } from '$lib/server/db/auth.schema.mysql';
 import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
-import { error } from '@sveltejs/kit';
+import { LEGACY_DESK_SLUGS } from '$lib/desk';
+import { error, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params }) => {
 	const cat = await db.query.category.findFirst({
 		where: eq(category.slug, params.category)
 	});
-	if (!cat) error(404, 'Section not found');
+	if (!cat) {
+		const renamed = LEGACY_DESK_SLUGS[params.category];
+		if (renamed) redirect(301, `/${renamed}`);
+		error(404, 'Section not found');
+	}
 
 	const posts = await db
 		.select({

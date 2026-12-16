@@ -22,16 +22,16 @@ const db = drizzle(pool, { schema, mode: 'default' });
 const SEED_AUTHOR_ID = '__seed__';
 
 const CATEGORIES = [
-	{ slug: 'balita', name: 'Balita', nameEnglish: 'News', description: 'Mga balita gikan sa kampus ug komunidad.', sortOrder: 1 },
-	{ slug: 'lantugi', name: 'Lantugi', nameEnglish: 'Opinion', description: 'Mga lantugi, editorial, ug column.', sortOrder: 2 },
-	{ slug: 'dula', name: 'Dula', nameEnglish: 'Sports', description: 'Bag-ong sangko sa atletika sa CTU Moalboal.', sortOrder: 3 },
-	{ slug: 'sugilanon', name: 'Sugilanon', nameEnglish: 'Features', description: 'Mga sugilanon, profile, ug literatura.', sortOrder: 4 },
-	{ slug: 'kampus', name: 'Kampus', nameEnglish: 'Campus', description: 'Mga panghitabo sa CTU Moalboal Campus.', sortOrder: 5 }
+	{ slug: 'news', name: 'News', nameEnglish: 'News', description: 'Campus and community news, verified and dated.', sortOrder: 1 },
+	{ slug: 'opinion', name: 'Opinion', nameEnglish: 'Opinion', description: 'Editorials, columns, and opinion pieces.', sortOrder: 2 },
+	{ slug: 'sports', name: 'Sports', nameEnglish: 'Sports', description: 'Athletics and competitions at CTU Moalboal.', sortOrder: 3 },
+	{ slug: 'features', name: 'Features', nameEnglish: 'Features', description: 'Stories, profiles, and literary work.', sortOrder: 4 },
+	{ slug: 'campus', name: 'Campus', nameEnglish: 'Campus', description: 'Events and happenings at CTU Moalboal Campus.', sortOrder: 5 }
 ];
 
 const SAMPLE_POSTS = [
 	{
-		categorySlug: 'balita',
+		categorySlug: 'news',
 		slug: 'student-council-elections-2026',
 		title: 'CTU Moalboal student council elections konkluido na, bag-ong officers gipaila',
 		subtitle: 'Mga estudyante ng buong campus naghimo ug record-high turnout sa miaging eleksyon.',
@@ -49,7 +49,7 @@ const SAMPLE_POSTS = [
 		publishedDaysAgo: 1
 	},
 	{
-		categorySlug: 'balita',
+		categorySlug: 'news',
 		slug: 'new-cafeteria-opens',
 		title: 'Bag-ong cafeteria sa main building gibuksan; gibalita nga maoy mas barato',
 		subtitle: 'Joint project sa OSAS ug supplier para sa affordable student meals.',
@@ -67,7 +67,7 @@ const SAMPLE_POSTS = [
 		publishedDaysAgo: 3
 	},
 	{
-		categorySlug: 'lantugi',
+		categorySlug: 'opinion',
 		slug: 'kalingawan-vs-grado',
 		title: 'Kalingawan ba o grado? Ang dilemma sa modernong estudyante',
 		subtitle: 'Opinion column ni Editorial Board.',
@@ -84,7 +84,7 @@ const SAMPLE_POSTS = [
 		publishedDaysAgo: 2
 	},
 	{
-		categorySlug: 'dula',
+		categorySlug: 'sports',
 		slug: 'intramurals-2026-recap',
 		title: 'Intramurals 2026: BSIT mihakot og overall championship',
 		subtitle: 'Lima ka adlaw nga atletika nahuman uban sa BSIT department isip kampyon.',
@@ -100,7 +100,7 @@ const SAMPLE_POSTS = [
 		publishedDaysAgo: 5
 	},
 	{
-		categorySlug: 'sugilanon',
+		categorySlug: 'features',
 		slug: 'ang-balay-sa-kanto',
 		title: 'Ang balay sa kanto',
 		subtitle: 'Sugilanon ni Editorial Board.',
@@ -114,7 +114,7 @@ const SAMPLE_POSTS = [
 		publishedDaysAgo: 7
 	},
 	{
-		categorySlug: 'kampus',
+		categorySlug: 'campus',
 		slug: 'campus-wifi-upgrade-q3',
 		title: 'CTU Moalboal mag-upgrade og campus wifi sa Q3 2026',
 		subtitle: 'Bag-ong fiber backbone gisuod, target nga makatag 1Gbps sa academic buildings.',
