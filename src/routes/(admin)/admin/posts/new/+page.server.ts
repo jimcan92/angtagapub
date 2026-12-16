@@ -3,6 +3,8 @@ import { category, post } from '$lib/server/db/schema';
 import { requireMember } from '$lib/server/members';
 import { sanitizeHtml } from '$lib/server/sanitize-html';
 import { slugify, uniqueSlug } from '$lib/slug';
+import { recordRevision } from '$lib/server/revisions';
+import { setPostTags, tagSuggestions } from '$lib/server/tags';
 import { asc, eq } from 'drizzle-orm';
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
@@ -13,7 +15,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		.select({ id: category.id, name: category.name, slug: category.slug })
 		.from(category)
 		.orderBy(asc(category.sortOrder));
-	return { categories };
+	return { categories, tagSuggestions: await tagSuggestions() };
 };
 
 export const actions: Actions = {
@@ -29,27 +31,37 @@ export const actions: Actions = {
 		const slugInput = String(fd.get('slug') ?? '').trim();
 		const baseSlug = slugify(slugInput || title) || 'untitled';
 		const taken = await db.select({ slug: post.slug }).from(post);
-		const finalSlug = uniqueSlug(baseSlug, taken.map((r) => r.slug));
+		const finalSlug = uniqueSlug(
+			baseSlug,
+			taken.map((r) => r.slug)
+		);
 
 		const subtitle = String(fd.get('subtitle') ?? '').trim() || null;
 		const excerpt = String(fd.get('excerpt') ?? '').trim() || null;
 		const coverImageUrl = String(fd.get('coverImageUrl') ?? '').trim() || null;
 		const body = sanitizeHtml(String(fd.get('body') ?? ''));
 
-		const [res] = await db
-			.insert(post)
-			.values({
-				slug: finalSlug,
-				title,
-				subtitle,
-				excerpt,
-				body,
-				coverImageUrl,
-				categoryId,
-				authorId: userId,
-				status: 'draft'
-			})
-			.$returningId();
+		// Post, its tags and the first history entry land together.
+		const res = await db.transaction(async (tx) => {
+			const [inserted] = await tx
+				.insert(post)
+				.values({
+					slug: finalSlug,
+					title,
+					subtitle,
+					excerpt,
+					body,
+					coverImageUrl,
+					categoryId,
+					authorId: userId,
+					status: 'draft'
+				})
+				.$returningId();
+			if (!inserted?.id) return inserted;
+			await setPostTags(tx, inserted.id, fd.getAll('tags'));
+			await recordRevision(tx, inserted.id, userId, 'create');
+			return inserted;
+		});
 
 		if (!res?.id) return fail(500, { error: 'Could not create post' });
 

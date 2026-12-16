@@ -7,7 +7,10 @@ import {
 	timestamp,
 	mysqlEnum,
 	unique,
-	index
+	index,
+	date,
+	primaryKey,
+	mediumtext
 } from 'drizzle-orm/mysql-core';
 import { relations } from 'drizzle-orm';
 
@@ -152,6 +155,76 @@ export const siteSetting = mysqlTable('site_setting', {
 	updatedAt: timestamp('updated_at').notNull().defaultNow().onUpdateNow()
 });
 
+// Topic tags (e.g. "USC", "Budget"). Added 2026-12-17.
+export const tag = mysqlTable(
+	'tag',
+	{
+		id: int('id').autoincrement().primaryKey(),
+		slug: varchar('slug', { length: 64 }).notNull(),
+		name: varchar('name', { length: 100 }).notNull(),
+		createdAt: timestamp('created_at').notNull().defaultNow()
+	},
+	(t) => [unique('tag_slug_unique').on(t.slug)]
+);
+
+export const postTag = mysqlTable(
+	'post_tag',
+	{
+		postId: int('post_id')
+			.notNull()
+			.references(() => post.id, { onDelete: 'cascade' }),
+		tagId: int('tag_id')
+			.notNull()
+			.references(() => tag.id, { onDelete: 'cascade' })
+	},
+	(t) => [primaryKey({ columns: [t.postId, t.tagId] }), index('post_tag_tag_idx').on(t.tagId)]
+);
+
+// Reads per post per day (Asia/Manila date). post.view_count stays the all-time total.
+export const postViewDaily = mysqlTable(
+	'post_view_daily',
+	{
+		postId: int('post_id')
+			.notNull()
+			.references(() => post.id, { onDelete: 'cascade' }),
+		day: date('day', { mode: 'string' }).notNull(),
+		views: int('views').notNull().default(0)
+	},
+	(t) => [primaryKey({ columns: [t.postId, t.day] }), index('post_view_daily_day_idx').on(t.day)]
+);
+
+// Snapshot of a post taken on each save, for the editor's History tab.
+export const postRevision = mysqlTable(
+	'post_revision',
+	{
+		id: int('id').autoincrement().primaryKey(),
+		postId: int('post_id')
+			.notNull()
+			.references(() => post.id, { onDelete: 'cascade' }),
+		title: varchar('title', { length: 255 }).notNull(),
+		subtitle: varchar('subtitle', { length: 255 }),
+		excerpt: varchar('excerpt', { length: 500 }),
+		body: mediumtext('body').notNull(),
+		status: mysqlEnum('status', postStatus).notNull(),
+		categoryId: int('category_id'),
+		editorId: varchar('editor_id', { length: 36 }).notNull(),
+		action: varchar('action', { length: 32 }).notNull().default('save'),
+		createdAt: timestamp('created_at').notNull().defaultNow()
+	},
+	(t) => [index('post_revision_post_idx').on(t.postId, t.createdAt)]
+);
+
+export const newsletterSubscriber = mysqlTable(
+	'newsletter_subscriber',
+	{
+		id: int('id').autoincrement().primaryKey(),
+		email: varchar('email', { length: 191 }).notNull(),
+		createdAt: timestamp('created_at').notNull().defaultNow(),
+		unsubscribedAt: timestamp('unsubscribed_at')
+	},
+	(t) => [unique('newsletter_subscriber_email_unique').on(t.email)]
+);
+
 export const postRelations = relations(post, ({ one, many }) => ({
 	category: one(category, { fields: [post.categoryId], references: [category.id] }),
 	comments: many(comment),
@@ -179,6 +252,9 @@ export type Tip = typeof tip.$inferSelect;
 export type Page = typeof page.$inferSelect;
 export type Media = typeof media.$inferSelect;
 export type SiteSetting = typeof siteSetting.$inferSelect;
+export type Tag = typeof tag.$inferSelect;
+export type PostRevision = typeof postRevision.$inferSelect;
+export type NewsletterSubscriber = typeof newsletterSubscriber.$inferSelect;
 export type PostStatus = (typeof postStatus)[number];
 export type MemberRole = (typeof memberRole)[number];
 export type ReactionKind = (typeof reactionKind)[number];

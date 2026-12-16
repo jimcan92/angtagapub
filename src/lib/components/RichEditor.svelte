@@ -6,30 +6,28 @@
 	import Image from '@tiptap/extension-image';
 	import Placeholder from '@tiptap/extension-placeholder';
 	import TextAlign from '@tiptap/extension-text-align';
-	import {
-		Bold,
-		Italic,
-		Underline as UnderlineIcon,
-		Strikethrough,
-		Link as LinkIcon,
-		Image as ImageIcon,
-		List,
-		ListOrdered,
-		Quote,
-		Minus,
-		AlignLeft,
-		AlignCenter,
-		AlignRight,
-		Undo2,
-		Redo2,
-		RemoveFormatting
-	} from '@lucide/svelte';
+	import type { Snippet } from 'svelte';
+	import { Link as LinkIcon, Image as ImageIcon } from '@lucide/svelte';
+	import { WORDS_PER_MINUTE, wordCount } from '$lib/components/admin/format';
 
 	let {
 		value = $bindable(''),
 		name = 'body',
-		placeholder = 'Tell the story…'
-	}: { value?: string; name?: string; placeholder?: string } = $props();
+		placeholder = 'Tell the story…',
+		bare = false,
+		intro
+	}: {
+		value?: string;
+		name?: string;
+		placeholder?: string;
+		/** Post-editor look: standalone toolbar card, body set on the page background. */
+		bare?: boolean;
+		/** Rendered between the toolbar and the body (title, dek, cover in the post editor). */
+		intro?: Snippet;
+	} = $props();
+
+	const words = $derived(wordCount(value));
+	const minutes = $derived(Math.max(1, Math.round(words / WORDS_PER_MINUTE)));
 
 	let editorEl: HTMLDivElement;
 	let editor: Editor | undefined = $state();
@@ -138,21 +136,8 @@
 	}
 </script>
 
-<div class="rich-editor">
+<div class="rich-editor" class:bare>
 	<div class="toolbar" role="toolbar" aria-label="Formatting">
-		<select
-			class="block-select"
-			value={blockType()}
-			onchange={(e) => setBlock((e.currentTarget as HTMLSelectElement).value as 'p' | 'h2' | 'h3')}
-			aria-label="Block type"
-		>
-			<option value="p">Paragraph</option>
-			<option value="h2">Heading 2</option>
-			<option value="h3">Heading 3</option>
-		</select>
-
-		<span class="tb-sep"></span>
-
 		<button
 			type="button"
 			class="tb"
@@ -161,7 +146,7 @@
 			aria-label="Bold"
 			title="Bold"
 		>
-			<Bold class="h-4 w-4" />
+			<b>B</b>
 		</button>
 		<button
 			type="button"
@@ -171,7 +156,7 @@
 			aria-label="Italic"
 			title="Italic"
 		>
-			<Italic class="h-4 w-4" />
+			<i style="font-family:var(--font-display);">I</i>
 		</button>
 		<button
 			type="button"
@@ -181,7 +166,7 @@
 			aria-label="Underline"
 			title="Underline"
 		>
-			<UnderlineIcon class="h-4 w-4" />
+			<span style="text-decoration:underline;">U</span>
 		</button>
 		<button
 			type="button"
@@ -191,33 +176,53 @@
 			aria-label="Strikethrough"
 			title="Strikethrough"
 		>
-			<Strikethrough class="h-4 w-4" />
+			<span style="text-decoration:line-through;">S</span>
 		</button>
 
-		<span class="tb-sep"></span>
+		<span class="tb-sep" aria-hidden="true"></span>
 
 		<button
 			type="button"
 			class="tb"
-			class:active={isActive('link')}
-			onclick={toggleLink}
-			aria-label="Link"
-			title="Link"
+			class:active={blockType() === 'h2'}
+			onclick={() => setBlock(blockType() === 'h2' ? 'p' : 'h2')}
+			aria-label="Heading"
+			title="Heading"
 		>
-			<LinkIcon class="h-4 w-4" />
+			H2
 		</button>
 		<button
 			type="button"
 			class="tb"
-			onclick={insertImage}
-			disabled={uploading}
-			aria-label="Image"
-			title={uploading ? 'Uploading…' : 'Image'}
+			class:active={blockType() === 'h3'}
+			onclick={() => setBlock(blockType() === 'h3' ? 'p' : 'h3')}
+			aria-label="Subheading"
+			title="Subheading"
 		>
-			<ImageIcon class="h-4 w-4" />
+			H3
+		</button>
+		<button
+			type="button"
+			class="tb"
+			class:active={blockType() === 'p' && !isActive('blockquote') && !isActive('codeBlock')}
+			onclick={() => setBlock('p')}
+			aria-label="Paragraph"
+			title="Paragraph"
+		>
+			¶
+		</button>
+		<button
+			type="button"
+			class="tb"
+			class:active={isActive('blockquote')}
+			onclick={() => editor?.chain().focus().toggleBlockquote().run()}
+			aria-label="Quote"
+			title="Quote"
+		>
+			<span style="font-family:var(--font-display);font-size:18px;line-height:1;">&ldquo;</span>
 		</button>
 
-		<span class="tb-sep"></span>
+		<span class="tb-sep" aria-hidden="true"></span>
 
 		<button
 			type="button"
@@ -227,7 +232,7 @@
 			aria-label="Bulleted list"
 			title="Bulleted list"
 		>
-			<List class="h-4 w-4" />
+			•
 		</button>
 		<button
 			type="button"
@@ -237,80 +242,49 @@
 			aria-label="Numbered list"
 			title="Numbered list"
 		>
-			<ListOrdered class="h-4 w-4" />
-		</button>
-		<button
-			type="button"
-			class="tb"
-			class:active={isActive('blockquote')}
-			onclick={() => editor?.chain().focus().toggleBlockquote().run()}
-			aria-label="Blockquote"
-			title="Blockquote"
-		>
-			<Quote class="h-4 w-4" />
+			1.
 		</button>
 		<button
 			type="button"
 			class="tb"
 			onclick={() => editor?.chain().focus().setHorizontalRule().run()}
-			aria-label="Horizontal rule"
-			title="Horizontal rule"
+			aria-label="Divider line"
+			title="Divider line"
 		>
-			<Minus class="h-4 w-4" />
+			—
 		</button>
 
-		<span class="tb-sep"></span>
-
-		<button
-			type="button"
-			class="tb"
-			class:active={isActive({ textAlign: 'left' })}
-			onclick={() => editor?.chain().focus().setTextAlign('left').run()}
-			aria-label="Align left"
-			title="Align left"
-		>
-			<AlignLeft class="h-4 w-4" />
-		</button>
-		<button
-			type="button"
-			class="tb"
-			class:active={isActive({ textAlign: 'center' })}
-			onclick={() => editor?.chain().focus().setTextAlign('center').run()}
-			aria-label="Align center"
-			title="Align center"
-		>
-			<AlignCenter class="h-4 w-4" />
-		</button>
-		<button
-			type="button"
-			class="tb"
-			class:active={isActive({ textAlign: 'right' })}
-			onclick={() => editor?.chain().focus().setTextAlign('right').run()}
-			aria-label="Align right"
-			title="Align right"
-		>
-			<AlignRight class="h-4 w-4" />
-		</button>
-
-		<span class="tb-sep"></span>
+		<span class="tb-sep" aria-hidden="true"></span>
 
 		<button
 			type="button"
 			class="tb"
-			onclick={() => editor?.chain().focus().undo().run()}
-			aria-label="Undo"
-			title="Undo"
+			class:active={isActive('link')}
+			onclick={toggleLink}
+			aria-label="Link"
+			title="Link"
 		>
-			<Undo2 class="h-4 w-4" />
+			<LinkIcon size={15} />
 		</button>
 		<button
 			type="button"
 			class="tb"
-			onclick={() => editor?.chain().focus().redo().run()}
-			aria-label="Redo"
-			title="Redo"
+			onclick={insertImage}
+			disabled={uploading}
+			aria-label="Image"
+			title={uploading ? 'Uploading…' : 'Image'}
 		>
-			<Redo2 class="h-4 w-4" />
+			<ImageIcon size={15} />
+		</button>
+		<button
+			type="button"
+			class="tb"
+			class:active={isActive('codeBlock')}
+			onclick={() => editor?.chain().focus().toggleCodeBlock().run()}
+			aria-label="Code block"
+			title="Code block"
+		>
+			{'{ }'}
 		</button>
 		<button
 			type="button"
@@ -319,13 +293,17 @@
 			aria-label="Clear formatting"
 			title="Clear formatting"
 		>
-			<RemoveFormatting class="h-4 w-4" />
+			⌐
 		</button>
+
+		<span class="tb-stats">{minutes} min read · {words.toLocaleString('en-US')} words</span>
 	</div>
 
 	{#if uploadError}
-		<div class="upload-error">{uploadError}</div>
+		<div class="upload-error" role="alert">{uploadError}</div>
 	{/if}
+
+	{@render intro?.()}
 
 	<div class="canvas" bind:this={editorEl}></div>
 	<input type="hidden" {name} {value} />
@@ -338,16 +316,16 @@
 		background: #fff;
 		border: 1px solid var(--color-line);
 		border-radius: 8px;
-		overflow: hidden;
 	}
 	.toolbar {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 2px;
-		padding: 6px 8px;
+		gap: 6px;
+		padding: 8px 14px;
 		border-bottom: 1px solid var(--color-line);
-		background: #fcfaf5;
+		background: #fff;
+		border-radius: 8px 8px 0 0;
 		position: sticky;
 		top: 0;
 		z-index: 5;
@@ -357,10 +335,15 @@
 		place-items: center;
 		width: 30px;
 		height: 30px;
-		border-radius: 5px;
+		border-radius: 6px;
 		color: var(--color-ink-2);
 		background: transparent;
-		transition: background 0.12s ease, color 0.12s ease;
+		font-size: 13px;
+		font-weight: 600;
+		line-height: 1;
+		transition:
+			background 0.12s ease,
+			color 0.12s ease;
 	}
 	.tb:hover {
 		background: var(--color-paper-2);
@@ -377,23 +360,22 @@
 	.tb-sep {
 		display: inline-block;
 		width: 1px;
-		height: 20px;
+		align-self: stretch;
 		background: var(--color-line);
-		margin: 0 4px;
+		margin: 4px 4px;
 	}
-	.block-select {
-		font-family: inherit;
-		font-size: 13px;
-		padding: 4px 6px;
-		border: 1px solid var(--color-line);
-		border-radius: 5px;
-		background: #fff;
-		color: var(--color-ink);
+	.tb-stats {
+		margin-left: auto;
+		padding: 0 10px;
+		font-size: 11px;
+		color: var(--color-muted);
+		white-space: nowrap;
 	}
 	.canvas {
 		min-height: 520px;
 		padding: 24px 28px;
 		background: #fff;
+		border-radius: 0 0 8px 8px;
 	}
 	.canvas :global(.canvas-inner) {
 		outline: none;
@@ -419,5 +401,119 @@
 		background: #fef1f0;
 		color: #b3261e;
 		font-size: 12.5px;
+	}
+
+	/* Post-editor ("bare") look, per the design: toolbar card, then the story on the page. */
+	.rich-editor.bare {
+		background: transparent;
+		border: 0;
+		border-radius: 0;
+	}
+	.bare .toolbar {
+		border: 1px solid var(--color-line);
+		border-radius: 8px;
+		margin-bottom: 24px;
+	}
+	.bare .upload-error {
+		border: 1px solid #f4c8c4;
+		border-radius: 8px;
+		margin: -12px 0 16px;
+	}
+	.bare .canvas {
+		background: transparent;
+		padding: 0;
+		min-height: 360px;
+		border-radius: 0;
+	}
+	.bare .canvas :global(.canvas-inner) {
+		min-height: 340px;
+		font-family: var(--font-display);
+		font-size: 18px;
+		line-height: 1.7;
+		color: var(--color-ink-2);
+	}
+	.bare .canvas :global(.canvas-inner > * + *) {
+		margin-top: 18px;
+	}
+	.bare .canvas :global(.canvas-inner p) {
+		margin-bottom: 0;
+	}
+	.bare .canvas :global(.canvas-inner h2),
+	.bare .canvas :global(.canvas-inner h3) {
+		font-family: var(--font-display);
+		font-weight: 600;
+		letter-spacing: -0.01em;
+		line-height: 1.2;
+		color: var(--color-ink);
+	}
+	.bare .canvas :global(.canvas-inner h2) {
+		font-size: 26px;
+		margin-top: 28px;
+	}
+	.bare .canvas :global(.canvas-inner h3) {
+		font-size: 21px;
+		margin-top: 24px;
+	}
+	.bare .canvas :global(.canvas-inner blockquote) {
+		margin: 28px 0;
+		border-left: 4px solid var(--color-orange);
+		padding: 0 0 0 20px;
+		font-family: var(--font-display);
+		font-style: italic;
+		font-size: 24px;
+		line-height: 1.3;
+		letter-spacing: -0.01em;
+		color: var(--color-ink);
+	}
+	.bare .canvas :global(.canvas-inner blockquote p) {
+		margin: 0;
+	}
+	.bare .canvas :global(.canvas-inner ul),
+	.bare .canvas :global(.canvas-inner ol) {
+		padding-left: 1.4em;
+	}
+	.bare .canvas :global(.canvas-inner ul) {
+		list-style: disc;
+	}
+	.bare .canvas :global(.canvas-inner ol) {
+		list-style: decimal;
+	}
+	.bare .canvas :global(.canvas-inner a) {
+		color: var(--color-orange-deep);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+	.bare .canvas :global(.canvas-inner hr) {
+		border: 0;
+		border-top: 1px solid var(--color-line);
+		margin: 28px 0;
+	}
+	.bare .canvas :global(.canvas-inner pre) {
+		font-family: var(--font-mono);
+		font-size: 13px;
+		line-height: 1.5;
+		background: var(--color-paper-2);
+		border-radius: 6px;
+		padding: 12px 14px;
+		overflow-x: auto;
+	}
+	@media (max-width: 1023px) {
+		/* The post editor's top bar is sticky on small screens; keep the toolbar in flow. */
+		.bare .toolbar {
+			position: static;
+		}
+	}
+	@media (max-width: 639px) {
+		.tb {
+			width: 36px;
+			height: 36px;
+		}
+		.tb-stats {
+			width: 100%;
+			text-align: right;
+		}
+		.bare .canvas :global(.canvas-inner) {
+			font-size: 17px;
+		}
 	}
 </style>

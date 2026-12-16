@@ -1,53 +1,126 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { formatDate } from '$lib/utils';
+	import { page } from '$app/state';
 	import { deskColor } from '$lib/desk';
-	import { Search, Plus, MoreHorizontal, X } from '@lucide/svelte';
+	import { MoreHorizontal, X } from '@lucide/svelte';
+	import {
+		compact,
+		displayStatus,
+		fmtDateTime,
+		relTime,
+		type DisplayStatus
+	} from '$lib/components/admin/format';
 
 	let { data, form } = $props();
 
 	const isEditor = $derived(data.role === 'editor');
+	const now = $derived(data.now);
+	const PAGE_SIZE = 12;
+
+	type Row = (typeof data.posts)[number] & { ds: DisplayStatus };
+	const rows = $derived<Row[]>(
+		data.posts.map((p) => ({ ...p, ds: displayStatus(p.status, p.publishedAt, data.now) }))
+	);
 
 	// Bulk selection (editor-only). Only rows visible under the current filter count as selected.
 	let selected = $state<number[]>([]);
-	type BulkMode = 'move' | 'reassign' | 'archive' | 'publish';
+	type BulkMode = 'move' | 'reassign' | 'archive' | 'publish' | 'tag';
 	let bulkMode = $state<BulkMode | null>(null);
+	let bulkIds = $state<number[]>([]);
 	let bulkBusy = $state(false);
 	let bulkDialog = $state<HTMLDialogElement | null>(null);
 	let moveCategoryId = $state('');
 	let reassignAuthorId = $state('');
+	let bulkTagName = $state('');
 
-	let activeTab = $state<'all' | 'published' | 'pending' | 'scheduled' | 'draft' | 'archived'>(
-		'all'
+	type Tab = 'all' | 'published' | 'review' | 'scheduled' | 'draft' | 'archived';
+	let activeTab = $state<Tab>('all');
+	let q = $state(untrack(() => page.url.searchParams.get('q') ?? ''));
+	let desk = $state('all');
+	let author = $state('all');
+	// ?tag=slug preselects the tag filter.
+	let tagFilter = $state(untrack(() => page.url.searchParams.get('tag') ?? 'all'));
+	type DateRange = 'all' | 'year' | '30d' | '7d';
+	let dateRange = $state<DateRange>('all');
+	const views = ['list', 'grid'] as const;
+	let view = $state<(typeof views)[number]>('list');
+	let pageNo = $state(1);
+	let openMenu = $state<number | null>(null);
+	// Row menus are position:fixed so the table's scroll container does not clip them.
+	let menuPos = $state({ top: 0, right: 0 });
+
+	function toggleMenu(id: number, btn: HTMLElement) {
+		if (openMenu === id) {
+			openMenu = null;
+			return;
+		}
+		const r = btn.getBoundingClientRect();
+		menuPos = { top: r.bottom + 6, right: window.innerWidth - r.right };
+		openMenu = id;
+	}
+
+	const dateLabels: Record<DateRange, string> = {
+		all: 'All time',
+		year: 'This year',
+		'30d': 'Last 30 days',
+		'7d': 'Last 7 days'
+	};
+
+	const authorOptions = $derived(
+		Array.from(new Set(data.posts.map((p) => p.authorName))).sort((a, b) => a.localeCompare(b))
 	);
-	let q = $state('');
+
+	function inRange(p: Row) {
+		if (dateRange === 'all') return true;
+		const t = new Date((p.publishedAt ?? p.updatedAt) as Date).getTime();
+		if (dateRange === 'year') return new Date(t).getFullYear() === new Date(now).getFullYear();
+		const days = dateRange === '30d' ? 30 : 7;
+		return t >= now - days * 86400000;
+	}
 
 	const filtered = $derived(
-		data.posts.filter((p) => {
-			if (activeTab !== 'all') {
-				if (activeTab === 'scheduled') return false;
-				if (activeTab === 'pending' && p.status !== 'pending') return false;
-				if (activeTab === 'published' && p.status !== 'published') return false;
-				if (activeTab === 'draft' && p.status !== 'draft') return false;
-				if (activeTab === 'archived' && p.status !== 'archived') return false;
-			}
+		rows.filter((p) => {
+			if (activeTab !== 'all' && p.ds !== activeTab) return false;
+			if (desk !== 'all' && String(p.categoryId) !== desk) return false;
+			if (author !== 'all' && p.authorName !== author) return false;
+			if (tagFilter !== 'all' && !p.tags.some((t) => t.slug === tagFilter)) return false;
+			if (!inRange(p)) return false;
 			if (q.trim()) {
-				const needle = q.toLowerCase();
+				const needle = q.trim().toLowerCase();
 				return (
 					p.title.toLowerCase().includes(needle) ||
+					p.slug.toLowerCase().includes(needle) ||
 					p.authorName.toLowerCase().includes(needle) ||
-					p.categoryName.toLowerCase().includes(needle)
+					p.categoryName.toLowerCase().includes(needle) ||
+					p.tags.some((t) => t.name.toLowerCase().includes(needle))
 				);
 			}
 			return true;
 		})
 	);
 
+	const pageCount = $derived(Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)));
+	const current = $derived(Math.min(pageNo, pageCount));
+	const pageRows = $derived(filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE));
+	const pageButtons = $derived.by(() => {
+		const out: (number | '…')[] = [];
+		for (let i = 1; i <= pageCount; i++) {
+			if (i === 1 || i === pageCount || Math.abs(i - current) <= 1) out.push(i);
+			else if (out[out.length - 1] !== '…') out.push('…');
+		}
+		return out;
+	});
+
+	function resetPage() {
+		pageNo = 1;
+	}
+
 	const tabs = $derived([
 		{ k: 'all' as const, l: 'All', n: data.counts.all },
 		{ k: 'published' as const, l: 'Published', n: data.counts.published },
-		{ k: 'pending' as const, l: 'In review', n: data.counts.pending },
-		{ k: 'scheduled' as const, l: 'Scheduled', n: 0 },
+		{ k: 'review' as const, l: 'In review', n: data.counts.pending },
+		{ k: 'scheduled' as const, l: 'Scheduled', n: data.counts.scheduled },
 		{ k: 'draft' as const, l: 'Drafts', n: data.counts.drafts },
 		{ k: 'archived' as const, l: 'Archived', n: data.counts.archived }
 	]);
@@ -69,13 +142,17 @@
 		move: { title: 'Move to desk', action: '?/bulkMove', submit: 'Move posts' },
 		reassign: { title: 'Reassign author', action: '?/bulkReassign', submit: 'Reassign' },
 		archive: { title: 'Archive posts', action: '?/bulkArchive', submit: 'Archive' },
-		publish: { title: 'Publish all', action: '?/bulkPublish', submit: 'Publish all' }
+		publish: { title: 'Publish all', action: '?/bulkPublish', submit: 'Publish' },
+		tag: { title: 'Add tag', action: '?/bulkAddTag', submit: 'Add tag' }
 	};
 
-	function openBulk(mode: BulkMode) {
+	function openBulk(mode: BulkMode, ids: number[] = selection) {
 		bulkMode = mode;
+		bulkIds = [...ids];
 		moveCategoryId = '';
 		reassignAuthorId = '';
+		bulkTagName = '';
+		openMenu = null;
 		bulkDialog?.showModal();
 	}
 
@@ -87,183 +164,342 @@
 		return `${n} ${n === 1 ? 'post' : 'posts'}`;
 	}
 
-	function statusLabel(s: string) {
-		if (s === 'pending') return 'Review';
-		return s.charAt(0).toUpperCase() + s.slice(1);
+	const statusText: Record<DisplayStatus, string> = {
+		draft: 'Draft',
+		review: 'Review',
+		scheduled: 'Scheduled',
+		published: 'Published',
+		archived: 'Archived'
+	};
+
+	function dateText(p: Row) {
+		if (p.ds === 'published' || p.ds === 'scheduled') return fmtDateTime(p.publishedAt);
+		if (p.ds === 'review') return `Updated ${relTime(p.updatedAt, now)}`;
+		return `Edited ${relTime(p.updatedAt, now)}`;
+	}
+
+	function thumbBg(slug: string) {
+		const c = deskColor(slug);
+		return `linear-gradient(135deg, color-mix(in srgb, ${c} 20%, transparent), color-mix(in srgb, ${c} 40%, transparent))`;
+	}
+
+	function csvCell(v: string | number) {
+		const s = String(v);
+		return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+	}
+
+	function exportCsv() {
+		const head = ['Title', 'Slug', 'Desk', 'Author', 'Status', 'Date', 'Reads', 'Comments'];
+		const lines = filtered.map((p) =>
+			[
+				p.title,
+				p.slug,
+				p.categoryName,
+				p.authorName,
+				statusText[p.ds],
+				p.publishedAt ? new Date(p.publishedAt).toISOString() : '',
+				p.viewCount,
+				p.commentCount
+			]
+				.map(csvCell)
+				.join(',')
+		);
+		const blob = new Blob([[head.join(','), ...lines].join('\n')], {
+			type: 'text/csv;charset=utf-8'
+		});
+		const a = document.createElement('a');
+		a.href = URL.createObjectURL(blob);
+		a.download = `ang-taga-posts-${new Date().toISOString().slice(0, 10)}.csv`;
+		a.click();
+		URL.revokeObjectURL(a.href);
 	}
 </script>
 
-<div class="mx-auto w-full max-w-[1200px]">
-	<!-- Header -->
-	<header class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-		<div>
-			<div class="kicker">Library · {data.counts.all} stories</div>
-			<h1
-				class="mt-1.5 text-2xl sm:text-3xl"
-				style="font-family:var(--font-display);font-weight:600;letter-spacing:-0.02em;"
+<svelte:window
+	onclick={(e) => {
+		if (openMenu !== null && !(e.target as HTMLElement).closest('.rowmenu')) openMenu = null;
+	}}
+	onkeydown={(e) => {
+		if (e.key === 'Escape') openMenu = null;
+	}}
+	onscroll={() => (openMenu = null)}
+	onresize={() => (openMenu = null)}
+/>
+
+<svelte:head><title>Posts · Ang Taga CMS</title></svelte:head>
+
+<!-- Header -->
+<header class="admin-header">
+	<div class="min-w-0">
+		<div class="kicker">Library · {data.counts.all} stories</div>
+		<h1 class="admin-title">Posts</h1>
+		<p class="admin-sub">All stories across desks · {dateLabels[dateRange]}</p>
+	</div>
+	<div class="flex flex-wrap gap-2.5">
+		<button type="button" class="abtn ghost" onclick={exportCsv} disabled={filtered.length === 0}>
+			Export CSV
+		</button>
+		<a href="/admin/posts/new" class="abtn primary">+ New post</a>
+	</div>
+</header>
+
+{#if form?.bulk}
+	<div class="notice ok" style="margin-bottom:14px;" role="status">{form.bulk}</div>
+{:else if form?.error}
+	<div class="notice err" style="margin-bottom:14px;" role="alert">{form.error}</div>
+{/if}
+
+<!-- Status tabs (scroll sideways on mobile) -->
+<div class="-mx-4 overflow-x-auto sm:mx-0" style="margin-bottom:14px;">
+	<div
+		class="flex min-w-max px-4 sm:px-0"
+		style="border-bottom:1px solid var(--line);"
+		role="tablist"
+		aria-label="Filter by status"
+	>
+		{#each tabs as t (t.k)}
+			{@const active = activeTab === t.k}
+			<button
+				type="button"
+				role="tab"
+				aria-selected={active}
+				onclick={() => {
+					activeTab = t.k;
+					resetPage();
+				}}
+				class="flex shrink-0 items-center"
+				style="padding:10px 18px;font-size:13px;font-weight:500;gap:8px;margin-bottom:-1px;min-height:40px;color:{active
+					? 'var(--ink)'
+					: 'var(--muted)'};border-bottom:2px solid {active ? 'var(--orange)' : 'transparent'};"
 			>
-				Posts
-			</h1>
-			<p class="mt-1 text-[13px]" style="color:var(--color-muted);">
-				All stories across desks · This academic year
-			</p>
-		</div>
-		<div class="flex flex-wrap gap-2">
-			<button type="button" class="abtn abtn-ghost hidden sm:inline-flex">Export CSV</button>
-			<button type="button" class="abtn abtn-ghost hidden sm:inline-flex">Import</button>
-			<a href="/admin/posts/new" class="abtn abtn-primary">
-				<Plus class="h-3.5 w-3.5" />
-				New post
-			</a>
-		</div>
-	</header>
-
-	{#if form?.bulk}
-		<div
-			class="mb-3.5 rounded-lg border px-3.5 py-2.5 text-[13px]"
-			style="background:#eef6ee;border-color:#cfe3cf;color:var(--color-leaf);"
-			role="status"
-		>
-			{form.bulk}
-		</div>
-	{:else if form?.error}
-		<div
-			class="mb-3.5 rounded-lg border px-3.5 py-2.5 text-[13px]"
-			style="background:#fef1f0;border-color:#f4c8c4;color:#b3261e;"
-			role="alert"
-		>
-			{form.error}
-		</div>
-	{/if}
-
-	<!-- Status tabs — horizontal scroll on mobile -->
-	<div class="-mx-4 mb-3.5 overflow-x-auto sm:mx-0">
-		<div class="flex min-w-max gap-0 border-b px-4 sm:px-0" style="border-color:var(--color-line);">
-			{#each tabs as t}
-				{@const active = activeTab === t.k}
-				<button
-					type="button"
-					onclick={() => (activeTab = t.k)}
-					class="flex shrink-0 items-center gap-2 px-4 py-2.5 text-[13px] font-medium"
-					style:color={active ? 'var(--color-ink)' : 'var(--color-muted)'}
-					style:border-bottom={active ? '2px solid var(--color-orange)' : '2px solid transparent'}
-					style:margin-bottom="-1px"
+				{t.l}
+				<span
+					style="font-family:var(--f-mono);font-size:10.5px;padding:1px 6px;border-radius:3px;background:{active
+						? 'var(--orange-soft)'
+						: 'var(--paper-2)'};color:{active ? 'var(--orange-deep)' : 'var(--muted)'};"
 				>
-					{t.l}
-					<span
-						class="rounded px-1.5 text-[10.5px]"
-						style:background={active ? 'var(--color-orange-soft)' : 'var(--color-paper-2)'}
-						style:color={active ? 'var(--color-orange-deep)' : 'var(--color-muted)'}
-						style="font-family:var(--font-mono);"
-					>
-						{t.n}
-					</span>
-				</button>
-			{/each}
-		</div>
-	</div>
-
-	<!-- Filters -->
-	<div class="mb-3.5 flex flex-wrap items-center gap-2">
-		<div
-			class="flex w-full min-w-0 items-center gap-2 rounded-md border bg-white px-3 py-2 text-[13px] sm:w-auto sm:max-w-[320px] sm:flex-1"
-			style="border-color:var(--color-line);color:var(--color-muted);"
-		>
-			<Search class="h-3.5 w-3.5 shrink-0" />
-			<input
-				type="text"
-				bind:value={q}
-				placeholder="Search title, byline, body…"
-				class="min-w-0 flex-1 border-0 bg-transparent text-[13px] outline-none"
-				style="font-family:inherit;color:var(--color-ink);"
-			/>
-		</div>
-		<button type="button" class="abtn abtn-ghost hidden md:inline-flex">⌄ Desk: All</button>
-		<button type="button" class="abtn abtn-ghost hidden lg:inline-flex">⌄ Author: All</button>
-		<button type="button" class="abtn abtn-ghost hidden lg:inline-flex">⌄ Date</button>
-		<div
-			class="ml-auto hidden gap-1 rounded-md p-[3px] sm:flex"
-			style="background:var(--color-paper-2);"
-		>
-			<button
-				type="button"
-				class="rounded px-2.5 py-1 text-[11px]"
-				style="background:#fff;font-family:var(--font-mono);letter-spacing:0.1em;"
-			>
-				LIST
+					{t.n}
+				</span>
 			</button>
-			<button
-				type="button"
-				class="rounded px-2.5 py-1 text-[11px]"
-				style="color:var(--color-muted);font-family:var(--font-mono);letter-spacing:0.1em;"
-			>
-				GRID
-			</button>
-		</div>
-	</div>
-
-	<!-- Card list on small screens -->
-	<div class="flex flex-col gap-2 md:hidden">
-		{#each filtered as p (p.id)}
-			<a
-				href="/admin/posts/{p.id}"
-				class="block rounded-lg border bg-white p-4"
-				style="border-color:var(--color-line-2);"
-			>
-				<div class="flex items-start gap-3">
-					<div
-						class="shrink-0 rounded"
-						style="width:46px;height:46px;background:linear-gradient(135deg, {deskColor(
-							p.categorySlug
-						)}33, {deskColor(p.categorySlug)}66);"
-					></div>
-					<div class="min-w-0 flex-1">
-						<div class="font-medium" style="color:var(--color-ink);">{p.title}</div>
-						<div
-							class="mt-0.5 truncate text-[11px]"
-							style="color:var(--color-muted);font-family:var(--font-mono);letter-spacing:0.05em;"
-						>
-							/{p.slug}
-						</div>
-						<div class="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
-							<span class="inline-flex items-center gap-1.5">
-								<span
-									class="h-1.5 w-1.5 rounded-full"
-									style="background:{deskColor(p.categorySlug)};"
-								></span>
-								{p.categoryName}
-							</span>
-							<span class="status status-{p.status}">{statusLabel(p.status)}</span>
-							<span style="color:var(--color-muted);">{p.authorName}</span>
-						</div>
-						<div class="mt-1.5 flex justify-between text-[11px]" style="color:var(--color-muted);">
-							<span style="font-family:var(--font-mono);">{formatDate(p.updatedAt)}</span>
-							<span style="font-family:var(--font-mono);color:var(--color-ink);">
-								{p.viewCount > 0 ? p.viewCount.toLocaleString() : '—'} reads
-							</span>
-						</div>
-					</div>
-				</div>
-			</a>
-		{:else}
-			<p class="byline py-10 text-center">No items match this filter.</p>
 		{/each}
 	</div>
+</div>
 
-	<!-- Table on md+ -->
-	<div class="panel hidden md:block" style="padding:0;">
+<!-- Filter row -->
+<div class="flex flex-wrap items-center gap-2" style="margin-bottom:14px;">
+	<div class="searchbox w-full sm:max-w-[320px] sm:flex-1" style="border-radius:7px;">
+		<span aria-hidden="true">⌕</span>
+		<input
+			type="search"
+			bind:value={q}
+			oninput={resetPage}
+			placeholder="Search title, byline, desk, tag…"
+			aria-label="Search posts"
+		/>
+	</div>
+
+	<label class="chip abtn ghost">
+		<span aria-hidden="true"
+			>⌄ Desk: {data.categories.find((c) => String(c.id) === desk)?.name ?? 'All'}</span
+		>
+		<select bind:value={desk} onchange={resetPage} aria-label="Filter by desk">
+			<option value="all">All desks</option>
+			{#each data.categories as c (c.id)}
+				<option value={String(c.id)}>{c.name}</option>
+			{/each}
+		</select>
+	</label>
+	<label class="chip abtn ghost">
+		<span aria-hidden="true">⌄ Author: {author === 'all' ? 'All' : author}</span>
+		<select bind:value={author} onchange={resetPage} aria-label="Filter by author">
+			<option value="all">All authors</option>
+			{#each authorOptions as a (a)}
+				<option value={a}>{a}</option>
+			{/each}
+		</select>
+	</label>
+	{#if data.tagOptions.length || tagFilter !== 'all'}
+		<label class="chip abtn ghost">
+			<span aria-hidden="true"
+				>⌄ Tag: {tagFilter === 'all'
+					? 'All'
+					: (data.tagOptions.find((t) => t.slug === tagFilter)?.name ?? tagFilter)}</span
+			>
+			<select bind:value={tagFilter} onchange={resetPage} aria-label="Filter by tag">
+				<option value="all">All tags</option>
+				{#if tagFilter !== 'all' && !data.tagOptions.some((t) => t.slug === tagFilter)}
+					<option value={tagFilter}>{tagFilter}</option>
+				{/if}
+				{#each data.tagOptions as t (t.slug)}
+					<option value={t.slug}>{t.name}</option>
+				{/each}
+			</select>
+		</label>
+	{/if}
+	<label class="chip abtn ghost">
+		<span aria-hidden="true">⌄ Date: {dateLabels[dateRange]}</span>
+		<select bind:value={dateRange} onchange={resetPage} aria-label="Filter by date">
+			{#each Object.entries(dateLabels) as [k, l] (k)}
+				<option value={k}>{l}</option>
+			{/each}
+		</select>
+	</label>
+
+	<div
+		class="ml-auto hidden md:flex"
+		style="gap:4px;padding:3px;background:var(--paper-2);border-radius:6px;"
+		role="group"
+		aria-label="View"
+	>
+		{#each views as v (v)}
+			<button
+				type="button"
+				aria-pressed={view === v}
+				onclick={() => (view = v)}
+				style="padding:5px 9px;border-radius:4px;font-size:11px;font-family:var(--f-mono);letter-spacing:0.1em;text-transform:uppercase;background:{view ===
+				v
+					? '#fff'
+					: 'transparent'};color:{view === v ? 'var(--ink)' : 'var(--muted)'};"
+			>
+				{v}
+			</button>
+		{/each}
+	</div>
+</div>
+
+{#snippet rowMenu(p: Row)}
+	<div class="rowmenu relative inline-block">
+		<button
+			type="button"
+			class="icon-btn"
+			aria-label="Actions for “{p.title}”"
+			aria-expanded={openMenu === p.id}
+			onclick={(e) => toggleMenu(p.id, e.currentTarget)}
+		>
+			<MoreHorizontal size={16} />
+		</button>
+		{#if openMenu === p.id}
+			<div
+				class="menu"
+				style="position:fixed;top:{menuPos.top}px;right:{menuPos.right}px;"
+				role="menu"
+			>
+				<a href="/admin/posts/{p.id}" class="menu-item" role="menuitem">Edit</a>
+				{#if p.ds === 'published'}
+					<a
+						href="/{p.categorySlug}/{p.slug}"
+						target="_blank"
+						rel="noopener"
+						class="menu-item"
+						role="menuitem">View on site ↗</a
+					>
+				{/if}
+				{#if isEditor}
+					{#if p.status !== 'published'}
+						<button
+							type="button"
+							class="menu-item"
+							role="menuitem"
+							onclick={() => openBulk('publish', [p.id])}>Publish</button
+						>
+					{/if}
+					<button
+						type="button"
+						class="menu-item"
+						role="menuitem"
+						onclick={() => openBulk('move', [p.id])}>Move to desk</button
+					>
+					{#if p.status !== 'archived'}
+						<button
+							type="button"
+							class="menu-item danger"
+							role="menuitem"
+							onclick={() => openBulk('archive', [p.id])}>Archive</button
+						>
+					{/if}
+				{/if}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
+{#snippet card(p: Row)}
+	<div
+		class="flex items-start gap-3 rounded-[10px] bg-white p-4"
+		style="border:1px solid var(--line-2);"
+	>
+		{#if p.coverImageUrl}
+			<img src={p.coverImageUrl} alt="" class="thumb" style="width:56px;height:56px;" />
+		{:else}
+			<div class="thumb" style="width:56px;height:56px;background:{thumbBg(p.categorySlug)};"></div>
+		{/if}
+		<div class="min-w-0 flex-1">
+			<a href="/admin/posts/{p.id}" class="font-medium hover:underline" style="color:var(--ink);">
+				{p.title}
+			</a>
+			<div
+				class="truncate"
+				style="font-size:11px;color:var(--muted);font-family:var(--f-mono);letter-spacing:0.05em;margin-top:2px;"
+			>
+				/{p.slug}
+			</div>
+			<div class="flex flex-wrap items-center" style="gap:8px;margin-top:8px;font-size:12px;">
+				<span class="inline-flex items-center" style="gap:6px;">
+					<span class="dot" style="background:{deskColor(p.categorySlug)};"></span>
+					{p.categoryName}
+				</span>
+				<span class="status {p.ds}">{statusText[p.ds]}</span>
+				<span style="color:var(--muted);">{p.authorName}</span>
+			</div>
+			<div
+				class="flex justify-between"
+				style="margin-top:6px;font-size:11px;color:var(--muted);font-family:var(--f-mono);"
+			>
+				<span>{dateText(p)}</span>
+				<span style="color:var(--ink);">
+					{p.viewCount > 0 ? compact(p.viewCount) : '—'} reads · {p.commentCount} comm.
+				</span>
+			</div>
+		</div>
+		{@render rowMenu(p)}
+	</div>
+{/snippet}
+
+<!-- Cards: always on small screens, and the GRID view on desktop -->
+<div class="flex flex-col gap-2 md:hidden">
+	{#each pageRows as p (p.id)}
+		{@render card(p)}
+	{:else}
+		<p class="empty">No posts match these filters.</p>
+	{/each}
+</div>
+{#if view === 'grid'}
+	<div class="hidden gap-3 md:grid md:grid-cols-2 xl:grid-cols-3">
+		{#each pageRows as p (p.id)}
+			{@render card(p)}
+		{:else}
+			<p class="empty md:col-span-2 xl:col-span-3">No posts match these filters.</p>
+		{/each}
+	</div>
+{/if}
+
+<!-- Table (LIST view, md+) -->
+<div
+	class="panel"
+	style="padding:0;"
+	class:md-table={view === 'list'}
+	class:list-hidden={view === 'grid'}
+>
+	{#if view === 'list'}
 		<div class="overflow-x-auto">
-			<table class="w-full border-collapse text-[13px]" style="min-width:760px;">
+			<table class="tbl" style="min-width:900px;">
 				<thead>
 					<tr>
-						<th
-							class="pl-5 text-left"
-							style="width:32px;padding:10px 12px;border-bottom:1px solid var(--color-line);"
-						>
+						<th style="width:32px;padding-left:18px;">
 							{#if isEditor}
 								<input
 									type="checkbox"
-									aria-label="Select all visible posts"
+									aria-label="Select all filtered posts"
 									checked={allSelected}
 									indeterminate={someSelected}
 									disabled={filtered.length === 0}
@@ -271,20 +507,20 @@
 								/>
 							{/if}
 						</th>
-						{#each ['Title', 'Desk', 'Author', 'Status', 'Updated', 'Reads', ''] as h}
-							<th
-								class="text-left uppercase"
-								style="padding:10px 12px;border-bottom:1px solid var(--color-line);font-family:var(--font-mono);font-size:10px;letter-spacing:0.14em;color:var(--color-muted);"
-							>
-								{h}
-							</th>
-						{/each}
+						<th>Title</th>
+						<th style="width:110px;">Desk</th>
+						<th style="width:150px;">Author</th>
+						<th style="width:120px;">Status</th>
+						<th style="width:160px;">Date</th>
+						<th style="width:90px;text-align:right;">Reads</th>
+						<th style="width:70px;text-align:right;">Comm.</th>
+						<th style="width:48px;padding-right:18px;"><span class="sr-only">Actions</span></th>
 					</tr>
 				</thead>
 				<tbody>
-					{#each filtered as p (p.id)}
-						<tr style="border-bottom:1px solid var(--color-line-2);" class="hover:bg-[#FBF7EE]">
-							<td class="pl-5" style="padding:14px 12px;">
+					{#each pageRows as p (p.id)}
+						<tr>
+							<td style="padding-left:18px;">
 								{#if isEditor}
 									<input
 										type="checkbox"
@@ -294,229 +530,361 @@
 									/>
 								{/if}
 							</td>
-							<td style="padding:14px 12px;">
-								<div class="flex items-center gap-3">
-									<div
-										class="shrink-0 rounded"
-										style="width:46px;height:34px;background:linear-gradient(135deg, {deskColor(
-											p.categorySlug
-										)}33, {deskColor(p.categorySlug)}66);"
-									></div>
-									<div class="flex min-w-0 flex-col gap-0.5">
+							<td>
+								<div class="flex items-center" style="gap:12px;">
+									{#if p.coverImageUrl}
+										<img src={p.coverImageUrl} alt="" class="thumb" loading="lazy" />
+									{:else}
+										<div class="thumb" style="background:{thumbBg(p.categorySlug)};"></div>
+									{/if}
+									<div class="flex min-w-0 flex-col" style="gap:2px;">
 										<a
 											href="/admin/posts/{p.id}"
-											class="truncate font-medium hover:underline"
-											style="color:var(--color-ink);max-width:380px;"
+											class="flex items-center hover:underline"
+											style="font-weight:500;color:var(--ink);gap:8px;max-width:380px;"
 										>
-											{p.title}
+											{#if p.ds === 'review'}
+												<span class="dot" title="Waiting for review"></span>
+											{/if}
+											<span class="truncate">{p.title}</span>
 										</a>
 										<span
-											class="truncate text-[11px]"
-											style="color:var(--color-muted);font-family:var(--font-mono);letter-spacing:0.05em;"
+											class="truncate"
+											style="font-size:11px;color:var(--muted);font-family:var(--f-mono);letter-spacing:0.08em;max-width:380px;"
 										>
 											/{p.slug}
 										</span>
 									</div>
 								</div>
 							</td>
-							<td style="padding:14px 12px;">
-								<span class="inline-flex items-center gap-1.5 text-[12px]">
-									<span
-										class="h-1.5 w-1.5 rounded-full"
-										style="background:{deskColor(p.categorySlug)};"
-									></span>
+							<td>
+								<span class="inline-flex items-center" style="gap:6px;font-size:12px;">
+									<span class="dot" style="background:{deskColor(p.categorySlug)};"></span>
 									{p.categoryName}
 								</span>
 							</td>
-							<td style="padding:14px 12px;color:var(--color-ink-2);">{p.authorName}</td>
-							<td style="padding:14px 12px;">
-								<span class="status status-{p.status}">{statusLabel(p.status)}</span>
+							<td style="color:var(--ink-2);">{p.authorName}</td>
+							<td><span class="status {p.ds}">{statusText[p.ds]}</span></td>
+							<td
+								style="color:var(--muted);font-family:var(--f-mono);font-size:11.5px;letter-spacing:0.05em;"
+							>
+								{dateText(p)}
 							</td>
 							<td
-								style="padding:14px 12px;color:var(--color-muted);font-family:var(--font-mono);font-size:11.5px;letter-spacing:0.05em;white-space:nowrap;"
+								style="text-align:right;font-family:var(--f-mono);font-size:12px;color:var(--ink);"
 							>
-								{formatDate(p.updatedAt)}
+								{p.viewCount > 0 ? compact(p.viewCount) : '—'}
 							</td>
 							<td
-								style="padding:14px 12px;text-align:right;font-family:var(--font-mono);font-size:12px;color:var(--color-ink);"
+								style="text-align:right;font-family:var(--f-mono);font-size:12px;color:{p.commentCount >
+								0
+									? 'var(--ink)'
+									: 'var(--muted-2)'};"
 							>
-								{p.viewCount > 0 ? p.viewCount.toLocaleString() : '—'}
+								{p.commentCount > 0 ? p.commentCount : '—'}
 							</td>
-							<td class="pr-5" style="padding:14px 12px;color:var(--color-muted);">
-								<MoreHorizontal class="h-4 w-4" />
-							</td>
+							<td style="padding-right:18px;text-align:right;">{@render rowMenu(p)}</td>
 						</tr>
 					{:else}
 						<tr>
-							<td colspan="8" class="byline py-10 text-center">No items match this filter.</td>
+							<td colspan="9" class="empty">No posts match these filters.</td>
 						</tr>
 					{/each}
 				</tbody>
 			</table>
 		</div>
-		<div
-			class="flex flex-col items-start justify-between gap-2 border-t px-5 py-3.5 text-[12px] sm:flex-row sm:items-center"
-			style="border-color:var(--color-line-2);color:var(--color-muted);"
-		>
-			<span>Showing {filtered.length} of {data.counts.all} stories</span>
-			<div class="flex gap-1">
-				{#each ['←', '1', '→'] as p}
-					<button
-						type="button"
-						class="h-7 w-7 rounded border text-[12px]"
-						style:border-color="var(--color-line)"
-						style:background={p === '1' ? 'var(--color-ink)' : '#fff'}
-						style:color={p === '1' ? '#fff' : 'var(--color-ink-2)'}
-					>
-						{p}
-					</button>
-				{/each}
-			</div>
-		</div>
-	</div>
-	{#if isEditor && selection.length > 0}
-		<div
-			class="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3.5 overflow-x-auto rounded-[10px] px-4 py-2.5 text-[13px] text-white"
-			style="background:var(--color-ink);box-shadow:0 6px 20px rgba(0,0,0,0.18);"
-			role="toolbar"
-			aria-label="Bulk actions"
-		>
-			<span
-				class="shrink-0 uppercase"
-				style="font-family:var(--font-mono);font-size:11px;letter-spacing:0.1em;color:rgba(255,255,255,0.5);"
-			>
-				{selection.length} selected
-			</span>
-			<span class="h-[18px] w-px shrink-0" style="background:rgba(255,255,255,0.15);"></span>
-			<button type="button" class="shrink-0 hover:underline" onclick={() => openBulk('move')}>
-				Move to desk
-			</button>
-			<button type="button" class="shrink-0 hover:underline" onclick={() => openBulk('reassign')}>
-				Reassign author
-			</button>
-			<button type="button" class="shrink-0 hover:underline" onclick={() => openBulk('archive')}>
-				Archive
-			</button>
-			<button
-				type="button"
-				class="shrink-0 hover:underline"
-				style="color:var(--color-orange);"
-				onclick={() => openBulk('publish')}
-			>
-				Publish all
-			</button>
-			<button
-				type="button"
-				class="shrink-0 rounded p-0.5"
-				style="color:rgba(255,255,255,0.6);"
-				aria-label="Clear selection"
-				onclick={() => (selected = [])}
-			>
-				<X class="h-4 w-4" />
-			</button>
-		</div>
 	{/if}
-
-	<dialog
-		bind:this={bulkDialog}
-		class="bulk-dialog"
-		aria-labelledby="bulk-dialog-title"
-		onclose={() => (bulkMode = null)}
-	>
-		{#if bulkMode}
-			{@const copy = bulkCopy[bulkMode]}
-			<form
-				method="post"
-				action={copy.action}
-				use:enhance={() => {
-					bulkBusy = true;
-					return async ({ result, update }) => {
-						await update();
-						bulkBusy = false;
-						if (result.type === 'success') selected = [];
-						closeBulk();
-					};
-				}}
-			>
-				<h2
-					id="bulk-dialog-title"
-					class="text-lg"
-					style="font-family:var(--font-display);font-weight:600;letter-spacing:-0.01em;"
-				>
-					{copy.title}
-				</h2>
-
-				{#each selection as id (id)}
-					<input type="hidden" name="ids" value={id} />
-				{/each}
-
-				{#if bulkMode === 'move'}
-					<label class="mt-4 block text-[13px]" for="bulk-category">
-						Move {plural(selection.length)} to
-					</label>
-					<select
-						id="bulk-category"
-						name="categoryId"
-						bind:value={moveCategoryId}
-						required
-						class="bulk-input mt-1.5"
-					>
-						<option value="" disabled>Choose a desk…</option>
-						{#each data.categories as c (c.id)}
-							<option value={String(c.id)}>{c.name}</option>
-						{/each}
-					</select>
-				{:else if bulkMode === 'reassign'}
-					<label class="mt-4 block text-[13px]" for="bulk-author">
-						New author for {plural(selection.length)}
-					</label>
-					<select
-						id="bulk-author"
-						name="authorId"
-						bind:value={reassignAuthorId}
-						required
-						class="bulk-input mt-1.5"
-					>
-						<option value="" disabled>Choose a board member…</option>
-						{#each data.members as m (m.userId)}
-							<option value={m.userId}>
-								{m.name} · {m.role === 'editor' ? 'Editor' : 'Writer'}
-							</option>
-						{/each}
-					</select>
-				{:else if bulkMode === 'archive'}
-					<p class="mt-3 text-[13px]" style="color:var(--color-ink-2);">
-						Archive {plural(selection.length)}? Archived posts are removed from the public site.
-					</p>
-				{:else}
-					<p class="mt-3 text-[13px]" style="color:var(--color-ink-2);">
-						Publish {plural(selection.length)}? Posts without a publish date go live now; scheduled
-						dates are kept.
-					</p>
-				{/if}
-
-				<div class="mt-5 flex justify-end gap-2">
-					<button type="button" class="abtn abtn-ghost" onclick={closeBulk} disabled={bulkBusy}>
-						Cancel
-					</button>
-					<button type="submit" class="abtn abtn-primary" disabled={bulkBusy}>
-						{bulkBusy ? 'Working…' : copy.submit}
-					</button>
-				</div>
-			</form>
-		{/if}
-	</dialog>
 </div>
 
+<!-- Footer: count + pagination -->
+<div
+	class="flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-center"
+	class:pager-attached={view === 'list'}
+	style="padding:14px 18px;font-size:12px;color:var(--muted);"
+>
+	<span>
+		{#if filtered.length === 0}
+			Showing 0 of {data.counts.all} stories
+		{:else}
+			Showing {(current - 1) * PAGE_SIZE + 1}–{Math.min(current * PAGE_SIZE, filtered.length)} of
+			{filtered.length}
+			{filtered.length === 1 ? 'story' : 'stories'}
+		{/if}
+	</span>
+	<nav class="flex flex-wrap" style="gap:4px;" aria-label="Pagination">
+		<button
+			type="button"
+			class="pg"
+			disabled={current === 1}
+			aria-label="Previous page"
+			onclick={() => (pageNo = current - 1)}>←</button
+		>
+		{#each pageButtons as b, i (i)}
+			{#if b === '…'}
+				<span class="pg" style="border-color:transparent;">…</span>
+			{:else}
+				<button
+					type="button"
+					class="pg"
+					class:on={b === current}
+					aria-current={b === current ? 'page' : undefined}
+					onclick={() => (pageNo = b)}>{b}</button
+				>
+			{/if}
+		{/each}
+		<button
+			type="button"
+			class="pg"
+			disabled={current === pageCount}
+			aria-label="Next page"
+			onclick={() => (pageNo = current + 1)}>→</button
+		>
+	</nav>
+</div>
+
+{#if isEditor && selection.length > 0}
+	<div
+		class="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center overflow-x-auto md:left-[calc(50%+120px)]"
+		style="background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;gap:14px;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,0.18);"
+		role="toolbar"
+		aria-label="Bulk actions"
+	>
+		<span
+			class="shrink-0"
+			style="font-family:var(--f-mono);font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:rgba(255,255,255,0.5);"
+		>
+			{selection.length} selected
+		</span>
+		<span class="shrink-0" style="width:1px;height:18px;background:rgba(255,255,255,0.15);"></span>
+		<button type="button" class="bulk-btn" onclick={() => openBulk('move')}>Move to desk</button>
+		<button type="button" class="bulk-btn" onclick={() => openBulk('reassign')}>
+			Reassign author
+		</button>
+		<button type="button" class="bulk-btn" onclick={() => openBulk('tag')}>Add tag</button>
+		<button type="button" class="bulk-btn" onclick={() => openBulk('archive')}>Archive</button>
+		<button
+			type="button"
+			class="bulk-btn"
+			style="color:var(--orange);"
+			onclick={() => openBulk('publish')}
+		>
+			Publish all
+		</button>
+		<button
+			type="button"
+			class="bulk-btn"
+			style="color:rgba(255,255,255,0.6);"
+			aria-label="Clear selection"
+			onclick={() => (selected = [])}
+		>
+			<X size={16} />
+		</button>
+	</div>
+{/if}
+
+<dialog
+	bind:this={bulkDialog}
+	class="bulk-dialog"
+	aria-labelledby="bulk-dialog-title"
+	onclose={() => (bulkMode = null)}
+>
+	{#if bulkMode}
+		{@const copy = bulkCopy[bulkMode]}
+		<form
+			method="post"
+			action={copy.action}
+			use:enhance={() => {
+				bulkBusy = true;
+				return async ({ result, update }) => {
+					await update();
+					bulkBusy = false;
+					if (result.type === 'success') selected = [];
+					closeBulk();
+				};
+			}}
+		>
+			<h2
+				id="bulk-dialog-title"
+				style="font-family:var(--f-display);font-weight:600;font-size:18px;letter-spacing:-0.01em;"
+			>
+				{copy.title}
+			</h2>
+
+			{#each bulkIds as id (id)}
+				<input type="hidden" name="ids" value={id} />
+			{/each}
+
+			{#if bulkMode === 'move'}
+				<label class="mt-4 block text-[13px]" for="bulk-category">
+					Move {plural(bulkIds.length)} to
+				</label>
+				<select
+					id="bulk-category"
+					name="categoryId"
+					bind:value={moveCategoryId}
+					required
+					class="bulk-input mt-1.5"
+				>
+					<option value="" disabled>Choose a desk…</option>
+					{#each data.categories as c (c.id)}
+						<option value={String(c.id)}>{c.name}</option>
+					{/each}
+				</select>
+			{:else if bulkMode === 'reassign'}
+				<label class="mt-4 block text-[13px]" for="bulk-author">
+					New author for {plural(bulkIds.length)}
+				</label>
+				<select
+					id="bulk-author"
+					name="authorId"
+					bind:value={reassignAuthorId}
+					required
+					class="bulk-input mt-1.5"
+				>
+					<option value="" disabled>Choose a board member…</option>
+					{#each data.members as m (m.userId)}
+						<option value={m.userId}>
+							{m.name} · {m.role === 'editor' ? 'Editor' : 'Writer'}
+						</option>
+					{/each}
+				</select>
+			{:else if bulkMode === 'tag'}
+				<label class="mt-4 block text-[13px]" for="bulk-tag">
+					Tag to add to {plural(bulkIds.length)}
+				</label>
+				<input
+					id="bulk-tag"
+					name="tag"
+					type="text"
+					bind:value={bulkTagName}
+					required
+					maxlength="100"
+					autocomplete="off"
+					list="bulk-tag-options"
+					placeholder="e.g. Budget"
+					class="bulk-input mt-1.5"
+				/>
+				<datalist id="bulk-tag-options">
+					{#each data.tagOptions as t (t.slug)}
+						<option value={t.name}></option>
+					{/each}
+				</datalist>
+				<p class="mt-2 text-[12px]" style="color:var(--muted);">
+					Existing tags on these posts are kept.
+				</p>
+			{:else if bulkMode === 'archive'}
+				<p class="mt-3 text-[13px]" style="color:var(--ink-2);">
+					Archive {plural(bulkIds.length)}? Archived posts are removed from the public site.
+				</p>
+			{:else}
+				<p class="mt-3 text-[13px]" style="color:var(--ink-2);">
+					Publish {plural(bulkIds.length)}? Posts without a publish date go live now; scheduled
+					dates are kept.
+				</p>
+			{/if}
+
+			<div class="mt-5 flex justify-end gap-2">
+				<button type="button" class="abtn ghost" onclick={closeBulk} disabled={bulkBusy}>
+					Cancel
+				</button>
+				<button type="submit" class="abtn primary" disabled={bulkBusy}>
+					{bulkBusy ? 'Working…' : copy.submit}
+				</button>
+			</div>
+		</form>
+	{/if}
+</dialog>
+
 <style>
+	/* The table panel is desktop-only; small screens use cards. */
+	.panel.md-table,
+	.panel.list-hidden {
+		display: none;
+	}
+	@media (min-width: 768px) {
+		.panel.md-table {
+			display: block;
+			border-bottom-left-radius: 0;
+			border-bottom-right-radius: 0;
+		}
+		.pager-attached {
+			background: #fff;
+			border: 1px solid var(--line-2);
+			border-top: 1px solid var(--line-2);
+			margin-top: -1px;
+			border-radius: 0 0 12px 12px;
+		}
+	}
+
+	.chip {
+		position: relative;
+		max-width: 100%;
+	}
+	.chip > span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		max-width: 220px;
+	}
+	.chip select {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
+		cursor: pointer;
+		font-size: 16px;
+	}
+	.chip:focus-within {
+		outline: 2px solid var(--orange);
+		outline-offset: 1px;
+	}
+
+	.pg {
+		min-width: 28px;
+		height: 28px;
+		padding: 0 6px;
+		border-radius: 5px;
+		border: 1px solid var(--line);
+		background: #fff;
+		color: var(--ink-2);
+		font-size: 12px;
+		display: inline-grid;
+		place-items: center;
+	}
+	.pg.on {
+		background: var(--ink);
+		border-color: var(--ink);
+		color: #fff;
+	}
+	.pg:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+	@media (max-width: 767px) {
+		.pg {
+			min-width: 40px;
+			height: 40px;
+		}
+	}
+
+	.bulk-btn {
+		flex-shrink: 0;
+		color: #fff;
+		font-size: 13px;
+		min-height: 32px;
+	}
+	.bulk-btn:hover {
+		text-decoration: underline;
+	}
+
 	.bulk-dialog {
 		width: min(420px, calc(100vw - 2rem));
 		margin: auto;
 		padding: 20px;
-		border: 1px solid var(--color-line);
+		border: 1px solid var(--line);
 		border-radius: 10px;
 		background: #fff;
-		color: var(--color-ink);
+		color: var(--ink);
 	}
 	.bulk-dialog::backdrop {
 		background: rgba(20, 20, 20, 0.4);
@@ -526,13 +894,13 @@
 		padding: 8px 10px;
 		font-family: inherit;
 		font-size: 13px;
-		border: 1px solid var(--color-line);
+		border: 1px solid var(--line);
 		border-radius: 6px;
 		background: #fcfaf5;
-		color: var(--color-ink);
+		color: var(--ink);
 	}
 	.bulk-input:focus {
-		outline: 2px solid var(--color-orange);
+		outline: 2px solid var(--orange);
 		outline-offset: -1px;
 	}
 </style>

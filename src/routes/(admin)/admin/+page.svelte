@@ -1,408 +1,458 @@
 <script lang="ts">
-	import { formatDate } from '$lib/utils';
-	import { Search, ExternalLink, Plus, ArrowUp, ArrowDown } from '@lucide/svelte';
+	import { NEWSROOM_TZ, compact, fmtDuration, relTime } from '$lib/components/admin/format';
 
 	let { data } = $props();
 
-	const greeting = $derived.by(() => {
-		const h = new Date().getHours();
-		if (h < 12) return 'Maayong buntag';
-		if (h < 18) return 'Maayong hapon';
-		return 'Maayong gabii';
-	});
+	const now = $derived(data.now);
+	const today = $derived(new Date(data.now));
 
-	const isGuest = $derived(data.role === null);
-
-	const today = new Date();
-	const week = Math.ceil(
-		((today.getTime() - new Date(today.getFullYear(), 0, 1).getTime()) / 86400000 +
-			new Date(today.getFullYear(), 0, 1).getDay() +
-			1) /
-			7
+	// Calendar bits in newsroom time, so server render and hydration agree.
+	const dateLabel = $derived(
+		today.toLocaleDateString('en-US', {
+			weekday: 'long',
+			month: 'short',
+			day: 'numeric',
+			year: 'numeric',
+			timeZone: NEWSROOM_TZ
+		})
 	);
-	const dateLabel = today.toLocaleDateString('en-US', {
-		weekday: 'long',
-		month: 'long',
-		day: 'numeric',
-		year: 'numeric'
+	const isoWeek = $derived.by(() => {
+		const [y, m, d] = today
+			.toLocaleDateString('en-CA', { timeZone: NEWSROOM_TZ })
+			.split('-')
+			.map(Number);
+		const date = new Date(Date.UTC(y, m - 1, d));
+		const dayNum = date.getUTCDay() || 7;
+		date.setUTCDate(date.getUTCDate() + 4 - dayNum);
+		const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+		return Math.ceil(((date.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
 	});
+	const greeting = $derived.by(() => {
+		const h = Number(
+			today.toLocaleTimeString('en-US', { hour: 'numeric', hour12: false, timeZone: NEWSROOM_TZ })
+		);
+		if (h < 12) return 'Good morning';
+		if (h < 18) return 'Good afternoon';
+		return 'Good evening';
+	});
+	const firstName = $derived((data.user?.name ?? '').split(' ')[0] || 'editor');
+	const needsYou = $derived(data.counts.pending + data.counts.newTips);
 
-	// Synthetic 14-day reads (no per-day data yet)
-	const chartBars = [42, 38, 51, 47, 60, 72, 55, 48, 66, 78, 62, 70, 84, 90];
-	const dayLabels = Array.from({ length: 14 }, (_, i) => i + 9);
-
-	function shortName(name: string | null | undefined) {
-		if (!name) return '';
-		return name.split(' ')[0];
+	function plural(n: number, one: string, many = one + 's') {
+		return `${n} ${n === 1 ? one : many}`;
 	}
+
+	// Week-over-week delta line for a stat card.
+	function delta(cur: number, prev: number, unit: string) {
+		const diff = cur - prev;
+		if (diff === 0) return { cls: 'flat', text: `Same as last week` };
+		return {
+			cls: diff > 0 ? '' : 'down',
+			text: `${diff > 0 ? '▲' : '▼'} ${Math.abs(diff)} ${unit}vs. last week`
+		};
+	}
+	const pubDelta = $derived(
+		delta(data.counts.publishedThisWeek, data.counts.publishedLastWeek, '')
+	);
+	const subDelta = $derived(
+		delta(data.counts.subscribersThisWeek, data.counts.subscribersLastWeek, '')
+	);
+
+	// Percent change line, e.g. "▲ 18.2%"; absolute when there is no previous period.
+	function pctChange(cur: number, prev: number) {
+		const diff = cur - prev;
+		if (prev === 0) {
+			if (diff === 0) return { cls: 'flat', text: 'Same as last week', short: '±0' };
+			return { cls: '', text: `▲ ${compact(diff)} vs. last week`, short: `+${compact(diff)}` };
+		}
+		const pct = (diff / prev) * 100;
+		const short = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+		if (diff === 0) return { cls: 'flat', text: 'Same as last week', short };
+		return {
+			cls: diff > 0 ? '' : 'down',
+			text: `${diff > 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}% vs. last week`,
+			short
+		};
+	}
+	const readsDelta = $derived(pctChange(data.counts.readsThisWeek, data.counts.readsLastWeek));
+
+	// Chart: daily reads (post_view_daily). "All" = every recorded day, bucketed to <= 60 bars.
+	type Range = 7 | 14 | 30 | 'all';
+	const ranges: Range[] = [7, 14, 30, 'all'];
+	let range = $state<Range>(14);
+	type Bar = { key: string; day: number; count: number; days: number };
+	const series = $derived(data.readsSeries);
+	const bars = $derived.by<Bar[]>(() => {
+		if (range !== 'all') return series.slice(-range).map((d) => ({ ...d, days: 1 }));
+		const size = Math.max(1, Math.ceil(series.length / 60));
+		const out: Bar[] = [];
+		// Bucket from the newest day backwards so the last bar always ends today.
+		for (let end = series.length; end > 0; end -= size) {
+			const chunk = series.slice(Math.max(0, end - size), end);
+			out.unshift({
+				key: chunk[0].key,
+				day: chunk[0].day,
+				count: chunk.reduce((a, b) => a + b.count, 0),
+				days: chunk.length
+			});
+		}
+		return out;
+	});
+	const rangeDays = $derived(range === 'all' ? series.length : range);
+	const rangeTotal = $derived(bars.reduce((a, b) => a + b.count, 0));
+	const prevTotal = $derived(
+		range === 'all' ? null : series.slice(-range * 2, -range).reduce((a, b) => a + b.count, 0)
+	);
+	const maxCount = $derived(Math.max(1, ...bars.map((b) => b.count)));
+	const rangeChange = $derived.by(() => {
+		if (prevTotal === null) return '—';
+		const diff = rangeTotal - prevTotal;
+		if (prevTotal === 0) return diff === 0 ? '±0' : `+${diff.toLocaleString('en-US')}`;
+		const pct = (diff / prevTotal) * 100;
+		return `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+	});
+	const rangeLabel = $derived(range === 'all' ? 'all time' : `last ${range} days`);
+
+	function dayLabel(key: string) {
+		return new Date(`${key}T12:00:00+08:00`).toLocaleDateString('en-US', {
+			month: 'short',
+			day: 'numeric',
+			timeZone: NEWSROOM_TZ
+		});
+	}
+
+	function barTitle(b: Bar) {
+		const label = b.days > 1 ? `${b.days} days from ${dayLabel(b.key)}` : dayLabel(b.key);
+		return `${label}: ${plural(b.count, 'read')}`;
+	}
+
+	function schedDay(d: Date | string | null) {
+		const date = new Date(d as string);
+		return {
+			dow: date
+				.toLocaleDateString('en-US', { weekday: 'short', timeZone: NEWSROOM_TZ })
+				.toUpperCase(),
+			day: date.toLocaleDateString('en-US', { day: 'numeric', timeZone: NEWSROOM_TZ }),
+			time: date.toLocaleTimeString('en-GB', {
+				hour: '2-digit',
+				minute: '2-digit',
+				timeZone: NEWSROOM_TZ
+			})
+		};
+	}
+
+	const toneColor: Record<string, string> = {
+		orange: 'var(--orange)',
+		sea: 'var(--sea)',
+		green: 'var(--leaf)',
+		gray: 'var(--muted-2)'
+	};
+
+	let searchEl = $state<HTMLInputElement | null>(null);
 </script>
 
-<div class="mx-auto w-full max-w-[1200px]">
-	<!-- Header -->
-	<header class="mb-5 flex flex-col gap-4 sm:mb-6 lg:flex-row lg:items-start lg:justify-between">
-		<div>
-			<div class="kicker">{dateLabel} · Week {week}</div>
-			<h1
-				class="mt-1.5 text-xl sm:text-2xl lg:text-3xl"
-				style="font-family:var(--font-display);font-weight:600;letter-spacing:-0.02em;"
-			>
-				{greeting}, {shortName(data.user?.name) || 'editor'}.
-				{#if data.counts.pending > 0}
-					<span style="color:var(--color-orange);">{data.counts.pending} things need you.</span>
-				{:else}
-					<span style="color:var(--color-orange);">All clear today.</span>
-				{/if}
-			</h1>
-			<p class="mt-1.5 text-[13px]" style="color:var(--color-muted);">
-				{data.counts.pending} stories in review · {data.counts.drafts} drafts ·
-				{data.recentComments.length} recent comments · {data.counts.published} published.
-			</p>
+<svelte:window
+	onkeydown={(e) => {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+			e.preventDefault();
+			searchEl?.focus();
+		}
+	}}
+/>
+
+<svelte:head><title>Dashboard · Ang Taga CMS</title></svelte:head>
+
+<!-- Header -->
+<header class="admin-header">
+	<div class="min-w-0">
+		<div class="kicker">{dateLabel} · Week {isoWeek}</div>
+		<h1 class="admin-title">
+			{greeting}, {firstName}.
+			<span style="color:var(--orange);">
+				{needsYou > 0
+					? `${plural(needsYou, 'thing')} need${needsYou === 1 ? 's' : ''} you.`
+					: 'All clear today.'}
+			</span>
+		</h1>
+		<p class="admin-sub">
+			{plural(data.counts.pending, 'story', 'stories')} in review · {data.counts.scheduled} scheduled
+			· {plural(data.counts.commentsThisWeek, 'comment')} this week · {plural(
+				data.counts.newTips,
+				'tip'
+			)} waiting triage.
+		</p>
+	</div>
+	<div class="flex flex-wrap items-center gap-2.5">
+		<form
+			method="GET"
+			action="/admin/posts"
+			class="searchbox w-full sm:w-auto"
+			style="min-width:240px;"
+			role="search"
+		>
+			<span aria-hidden="true">⌕</span>
+			<input
+				bind:this={searchEl}
+				type="search"
+				name="q"
+				placeholder="Search articles, authors, tags…"
+				aria-label="Search posts"
+			/>
+			<span class="kbd hidden sm:inline" aria-hidden="true">⌘K</span>
+		</form>
+		<a href="/" class="abtn ghost">View site ↗</a>
+		<a href="/admin/posts/new" class="abtn primary">+ New post</a>
+	</div>
+</header>
+
+<!-- Stat grid -->
+<section class="stat-grid" aria-label="Key numbers">
+	<div class="stat">
+		<div class="label">Published this week</div>
+		<div class="num">{data.counts.publishedThisWeek}</div>
+		<div class="delta {pubDelta.cls}">{pubDelta.text}</div>
+	</div>
+	<div class="stat">
+		<div class="label">Reads · 7d</div>
+		<div class="num">{compact(data.counts.readsThisWeek)}</div>
+		{#if data.hasDailyReads}
+			<div class="delta {readsDelta.cls}">{readsDelta.text}</div>
+		{:else}
+			<div class="delta flat">Counting starts with the next read</div>
+		{/if}
+	</div>
+	<div class="stat">
+		<div class="label">New subscribers</div>
+		<div class="num">{data.counts.subscribersThisWeek}</div>
+		<div class="delta {subDelta.cls}">{subDelta.text}</div>
+	</div>
+	<div class="stat">
+		<div class="label">Avg. read time</div>
+		<div class="num">
+			{data.counts.avgReadSeconds ? fmtDuration(data.counts.avgReadSeconds) : '—'}
 		</div>
-		<div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
-			<div
-				class="hidden min-w-[240px] flex-1 items-center gap-2 rounded-md border bg-white px-3 py-2 text-[13px] md:flex"
-				style="border-color:var(--color-line);color:var(--color-muted);"
-			>
-				<Search class="h-3.5 w-3.5" />
-				<span>Search articles, authors, tags…</span>
-				<span
-					class="ml-auto rounded border px-1.5 py-[1px] text-[10px]"
-					style="border-color:var(--color-line);font-family:var(--font-mono);"
-				>
-					⌘K
-				</span>
-			</div>
-			<a href="/" class="abtn abtn-ghost">
-				<ExternalLink class="h-3.5 w-3.5" />
-				<span class="hidden sm:inline">View site</span>
-			</a>
-			<a href="/admin/posts" class="abtn abtn-primary">
-				<Plus class="h-3.5 w-3.5" />
-				<span>New post</span>
-			</a>
+		<div class="delta flat">
+			From word count · {plural(data.counts.readTimeSample, 'story', 'stories')}
 		</div>
-	</header>
+	</div>
+</section>
 
-	{#if isGuest}
-		<section class="rounded-xl border bg-white p-6" style="border-color:var(--color-line-2);">
-			<div class="kicker">No access</div>
-			<h2 class="mt-2 text-xl" style="font-family:var(--font-display);font-weight:600;">
-				Request editorial access
-			</h2>
-			<p class="byline mt-2 max-w-prose">
-				Your CTU account is registered — but you haven't been added to the editorial board yet. Send
-				this email to your editor:
-			</p>
-			<div
-				class="mt-3 inline-block rounded px-3 py-1.5 font-mono text-sm"
-				style="background:var(--color-paper-2);"
-			>
-				{data.user?.email}
+<!-- Review queue + schedule -->
+<section class="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
+	<div class="panel">
+		<div class="panel-head">
+			<div class="min-w-0">
+				<h3>Awaiting your sign-off</h3>
+				<div class="admin-sub">Stories submitted by writers, pending editor review.</div>
 			</div>
-		</section>
-	{:else}
-		<!-- Stat grid -->
-		<section class="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-			<div class="stat">
-				<div class="label">Published</div>
-				<div class="num">{data.counts.published}</div>
-				<div class="delta">
-					<ArrowUp class="h-3 w-3" />
-					Total live stories
-				</div>
-			</div>
-			<div class="stat">
-				<div class="label">Total reads</div>
-				<div class="num">{data.counts.totalReads.toLocaleString()}</div>
-				<div class="delta">
-					<ArrowUp class="h-3 w-3" />
-					All-time
-				</div>
-			</div>
-			<div class="stat">
-				<div class="label">In review</div>
-				<div class="num">{data.counts.pending}</div>
-				<div class="delta {data.counts.pending > 0 ? '' : 'down'}">Awaiting sign-off</div>
-			</div>
-			<div class="stat">
-				<div class="label">Drafts</div>
-				<div class="num">{data.counts.drafts}</div>
-				<div class="delta">
-					<ArrowDown class="h-3 w-3" />
-					In progress
-				</div>
-			</div>
-		</section>
+			<a href="/admin/queue" class="abtn ghost shrink-0">Open queue →</a>
+		</div>
 
-		<!-- Review queue + schedule -->
-		<section class="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
-			<div class="panel">
-				<div class="panel-head">
-					<div>
-						<h3>Awaiting your sign-off</h3>
-						<div class="text-[13px]" style="color:var(--color-muted);">
-							Stories submitted by writers, pending editor review.
-						</div>
+		{#each data.reviewQueue as r (r.id)}
+			{@const fresh = now - new Date(r.updatedAt).getTime() < 24 * 60 * 60 * 1000}
+			<div class="row">
+				<span class="dot {fresh ? '' : 'gray'}"></span>
+				<div class="min-w-0 flex-1">
+					<div class="truncate" style="font-weight:500;font-size:13.5px;color:var(--ink);">
+						{r.title}
 					</div>
-					<a href="/admin/posts" class="abtn abtn-ghost">Open queue →</a>
-				</div>
-
-				{#if data.reviewQueue.length === 0}
-					<p class="byline py-6 text-center">No articles pending review. Caught up.</p>
-				{:else}
-					{#each data.reviewQueue as r}
-						<div
-							class="flex items-center gap-3 border-b py-2.5 text-[13px]"
-							style="border-color:var(--color-line-2);"
-						>
-							<span class="block h-1.5 w-1.5 rounded-full" style="background:var(--color-orange);"
-							></span>
-							<div class="min-w-0 flex-1">
-								<div class="truncate font-medium" style="color:var(--color-ink);">
-									{r.title}
-								</div>
-								<div class="mt-0.5 truncate text-[12px]" style="color:var(--color-muted);">
-									{r.categoryName} · updated {formatDate(r.updatedAt)}
-								</div>
-							</div>
-							<span class="status status-pending">Review</span>
-							<a
-								href="/admin/posts/{r.id}"
-								class="abtn abtn-ghost"
-								style="padding:5px 10px;font-size:12px;"
-							>
-								Open
-							</a>
-						</div>
-					{/each}
-				{/if}
-			</div>
-
-			<div class="flex min-w-0 flex-col gap-5">
-				<div class="panel">
-					<div class="panel-head">
-						<div>
-							<h3>This week's schedule</h3>
-							<div class="text-[13px]" style="color:var(--color-muted);">Front-page calendar</div>
-						</div>
-						<a href="/admin/scheduled" class="abtn abtn-ghost">Calendar →</a>
-					</div>
-					{#if data.schedule.length === 0}
-						<p class="byline py-6 text-center">Nothing scheduled this week.</p>
-					{:else}
-						{#each data.schedule as s (s.id)}
-							{@const when = new Date(s.publishedAt as Date)}
-							<a
-								href="/admin/posts/{s.id}"
-								class="flex items-center gap-3 border-b py-2.5 text-[13px]"
-								style="border-color:var(--color-line-2);"
-							>
-								<div class="w-10 shrink-0 text-center">
-									<div
-										class="uppercase"
-										style="font-family:var(--font-mono);font-size:9.5px;letter-spacing:0.15em;color:var(--color-muted);"
-									>
-										{when.toLocaleDateString('en-US', { weekday: 'short' })}
-									</div>
-									<div
-										style="font-family:var(--font-display);font-size:22px;font-weight:600;line-height:1;"
-									>
-										{when.getDate()}
-									</div>
-								</div>
-								<div class="min-w-0 flex-1">
-									<div class="truncate text-[13.5px] font-medium">{s.title}</div>
-									<div class="byline">
-										{s.categoryName} desk ·
-										{when.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
-									</div>
-								</div>
-								<span class="status status-scheduled">Scheduled</span>
-							</a>
-						{/each}
-					{/if}
-				</div>
-
-				<div class="panel">
-					<div class="panel-head">
-						<div>
-							<h3>Upcoming drafts</h3>
-							<div class="text-[13px]" style="color:var(--color-muted);">
-								Recently edited, not yet submitted.
-							</div>
-						</div>
-						<a href="/admin/posts" class="abtn abtn-ghost">All →</a>
-					</div>
-					{#if data.upcoming.length === 0}
-						<p class="byline py-6 text-center">No drafts yet.</p>
-					{:else}
-						{#each data.upcoming as s}
-							{@const day = new Date(s.updatedAt as Date)}
-							<a
-								href="/admin/posts/{s.id}"
-								class="flex items-center gap-3 border-b py-2.5 text-[13px]"
-								style="border-color:var(--color-line-2);"
-							>
-								<div class="w-10 text-center">
-									<div
-										class="uppercase"
-										style="font-family:var(--font-mono);font-size:9.5px;letter-spacing:0.15em;color:var(--color-muted);"
-									>
-										{day.toLocaleDateString('en-US', { weekday: 'short' })}
-									</div>
-									<div
-										style="font-family:var(--font-display);font-size:22px;font-weight:600;line-height:1;"
-									>
-										{day.getDate()}
-									</div>
-								</div>
-								<div class="min-w-0 flex-1">
-									<div class="truncate text-[13.5px] font-medium">{s.title}</div>
-									<div class="byline">{s.categoryName} desk</div>
-								</div>
-								<span class="status status-draft">Draft</span>
-							</a>
-						{/each}
-					{/if}
-				</div>
-			</div>
-		</section>
-
-		<!-- Reads chart + Top this week -->
-		<section class="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
-			<div class="panel overflow-hidden">
-				<div class="panel-head flex-wrap gap-2">
-					<div class="min-w-0">
-						<h3>Reads · last 14 days</h3>
-						<div class="text-[13px]" style="color:var(--color-muted);">
-							Daily unique readers across all desks
-						</div>
-					</div>
-					<div class="flex flex-wrap gap-1.5">
-						{#each ['7D', '14D', '30D', 'All'] as p, i}
-							<button
-								type="button"
-								class="abtn abtn-ghost"
-								style:padding="5px 10px"
-								style:font-size="11px"
-								style:background={i === 1 ? 'var(--color-ink)' : ''}
-								style:color={i === 1 ? '#fff' : ''}
-								style:border-color={i === 1 ? 'var(--color-ink)' : ''}
-							>
-								{p}
-							</button>
-						{/each}
+					<div class="truncate" style="color:var(--muted);font-size:12px;margin-top:2px;">
+						{r.authorName} · {r.categoryName} · Updated {relTime(r.updatedAt, now)}
 					</div>
 				</div>
-				<div class="flex items-end gap-1 pt-3 sm:gap-2" style="height:160px;">
-					{#each chartBars as h, i}
-						<div class="flex flex-1 flex-col items-center gap-1.5">
-							<div
-								class="w-full"
-								style="height:{Math.round(h * 1.4)}px;background:{i === chartBars.length - 1
-									? 'var(--color-orange)'
-									: 'var(--color-orange-soft)'};border-radius:3px 3px 0 0;"
-							></div>
-							<span
-								class="hidden sm:inline"
-								style="font-family:var(--font-mono);font-size:9px;color:var(--color-muted);"
-							>
-								{dayLabels[i]}
-							</span>
-						</div>
-					{/each}
-				</div>
-				<div
-					class="mt-3.5 flex gap-5 border-t pt-3.5 text-[12px]"
-					style="border-color:var(--color-line-2);color:var(--color-muted);"
-				>
-					<span>
-						<b style="color:var(--color-ink);">{data.counts.totalReads.toLocaleString()}</b>
-						reads · all-time
-					</span>
-					<span>
-						<b style="color:var(--color-ink);">{data.counts.published}</b>
-						stories live
-					</span>
-				</div>
+				<span class="status review hidden sm:inline-block">Review</span>
+				<a href="/admin/posts/{r.id}" class="abtn ghost sm" aria-label="Open “{r.title}”">Open</a>
 			</div>
+		{:else}
+			<p class="empty">No stories waiting for review. You're caught up.</p>
+		{/each}
+	</div>
 
-			<div class="panel">
-				<div class="panel-head">
-					<div>
-						<h3>Top this week</h3>
-						<div class="text-[13px]" style="color:var(--color-muted);">By unique reads</div>
-					</div>
-				</div>
-				{#if data.topPosts.length === 0}
-					<p class="byline py-6 text-center">No reads recorded yet.</p>
-				{:else}
-					{#each data.topPosts as p, i}
-						<div
-							class="flex items-center gap-3 border-b py-2.5"
-							style="border-color:var(--color-line-2);"
-						>
-							<div
-								style="font-family:var(--font-display);font-size:18px;color:var(--color-orange);width:22px;font-weight:600;"
-							>
-								{i + 1}
-							</div>
-							<div class="min-w-0 flex-1">
-								<div class="truncate text-[13px] leading-snug font-medium">{p.title}</div>
-								<div class="byline">{p.categoryName}</div>
-							</div>
-							<div style="font-family:var(--font-mono);font-size:12px;color:var(--color-ink);">
-								{p.viewCount.toLocaleString()}
-							</div>
-						</div>
-					{/each}
-				{/if}
+	<div class="panel">
+		<div class="panel-head">
+			<div class="min-w-0">
+				<h3>This week's schedule</h3>
+				<div class="admin-sub">Front-page calendar</div>
 			</div>
-		</section>
-
-		<!-- Activity feed -->
-		<section class="panel mt-5">
-			<div class="panel-head">
-				<div>
-					<h3>Newsroom activity</h3>
-					<div class="text-[13px]" style="color:var(--color-muted);">
-						Recent edits, comments, and submissions
-					</div>
-				</div>
-			</div>
-			<div class="grid gap-x-8 sm:grid-cols-2">
-				{#each data.myDrafts as d}
+			<a href="/admin/scheduled" class="abtn ghost shrink-0">Calendar →</a>
+		</div>
+		{#each data.schedule as s (s.id)}
+			{@const w = schedDay(s.publishedAt)}
+			<a href="/admin/posts/{s.id}" class="row">
+				<div class="shrink-0 text-center" style="width:42px;">
 					<div
-						class="flex items-start gap-3 border-b py-3 text-[13px]"
-						style="border-color:var(--color-line-2);line-height:1.5;"
+						style="font-family:var(--f-mono);font-size:9.5px;letter-spacing:0.15em;color:var(--muted);"
 					>
+						{w.dow}
+					</div>
+					<div style="font-family:var(--f-display);font-size:22px;font-weight:600;line-height:1;">
+						{w.day}
+					</div>
+				</div>
+				<div class="min-w-0 flex-1">
+					<div class="row-title truncate" style="font-size:13.5px;font-weight:500;">{s.title}</div>
+					<div class="byline">{s.categoryName} desk · {w.time}</div>
+				</div>
+				<span class="status scheduled hidden sm:inline-block">Scheduled</span>
+			</a>
+		{:else}
+			<p class="empty">Nothing scheduled for the next 7 days.</p>
+		{/each}
+	</div>
+</section>
+
+<!-- Reads chart + top stories -->
+<section class="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
+	<div class="panel">
+		<div class="panel-head flex-wrap">
+			<div class="min-w-0">
+				<h3>Reads · {rangeLabel}</h3>
+				<div class="admin-sub">Daily reads across all desks</div>
+			</div>
+			<div class="flex gap-1.5" role="group" aria-label="Chart range">
+				{#each ranges as r (r)}
+					<button
+						type="button"
+						class="abtn ghost"
+						class:on={range === r}
+						style="padding:5px 10px;font-size:11px;"
+						aria-pressed={range === r}
+						onclick={() => (range = r)}
+					>
+						{r === 'all' ? 'All' : `${r}D`}
+					</button>
+				{/each}
+			</div>
+		</div>
+		{#if data.hasDailyReads}
+			<div
+				class="flex items-end"
+				style="height:180px;gap:{bars.length > 14 ? 3 : 8}px;padding-top:12px;"
+				role="img"
+				aria-label="{rangeTotal.toLocaleString('en-US')} reads, {rangeLabel}"
+			>
+				{#each bars as b, i (b.key)}
+					<div class="flex min-w-0 flex-1 flex-col items-center" style="gap:6px;">
 						<div
-							class="mt-1.5 h-1.5 w-1.5 rounded-full"
-							style="background:var(--color-orange);"
+							title={barTitle(b)}
+							style="width:100%;height:{b.count
+								? Math.max(6, Math.round((b.count / maxCount) * 150))
+								: 2}px;background:{i === bars.length - 1
+								? 'var(--orange)'
+								: 'var(--orange-soft)'};border-radius:3px 3px 0 0;"
 						></div>
-						<div>
-							<b>You</b> edited <span style="color:var(--color-orange-deep);">"{d.title}"</span>
-							<div class="byline">{d.status} · {formatDate(d.updatedAt)}</div>
-						</div>
+						<span
+							class={bars.length > 14 && i % 2 === 1
+								? 'invisible'
+								: bars.length > 7
+									? 'hidden sm:inline'
+									: ''}
+							style="font-family:var(--f-mono);font-size:9px;color:var(--muted);"
+						>
+							{b.day}
+						</span>
 					</div>
 				{/each}
-				{#each data.recentComments as c}
-					<div
-						class="flex items-start gap-3 border-b py-3 text-[13px]"
-						style="border-color:var(--color-line-2);line-height:1.5;"
-					>
-						<div class="mt-1.5 h-1.5 w-1.5 rounded-full" style="background:var(--color-sea);"></div>
-						<div>
-							<b>Reader</b> commented:
-							<span style="color:var(--color-orange-deep);">"{c.body.slice(0, 80)}"</span>
-							<div class="byline">{formatDate(c.createdAt)}</div>
-						</div>
-					</div>
-				{/each}
-				{#if data.myDrafts.length === 0 && data.recentComments.length === 0}
-					<p class="byline py-6 text-center sm:col-span-2">No recent activity.</p>
-				{/if}
 			</div>
-		</section>
-	{/if}
-</div>
+		{:else}
+			<div
+				class="grid place-items-center text-center"
+				style="height:180px;padding:12px;color:var(--muted);font-size:13px;border:1px dashed var(--line);border-radius:8px;margin-top:12px;"
+			>
+				No daily reads recorded yet. The chart fills in as readers open stories.
+			</div>
+		{/if}
+		<div
+			class="flex flex-wrap"
+			style="gap:6px 18px;font-size:12px;color:var(--muted);margin-top:14px;padding-top:14px;border-top:1px solid var(--line-2);"
+		>
+			<span
+				><b style="color:var(--ink);">{rangeTotal.toLocaleString('en-US')}</b> reads · {range ===
+				'all'
+					? `${rangeDays}d`
+					: `${range}d`}</span
+			>
+			<span><b style="color:var(--ink);">{rangeChange}</b> vs. previous period</span>
+			<span>
+				<b style="color:var(--ink);">
+					{data.counts.avgReadSeconds ? fmtDuration(data.counts.avgReadSeconds) : '—'}
+				</b>
+				avg. read time
+			</span>
+		</div>
+	</div>
+
+	<div class="panel">
+		<div class="panel-head">
+			<div class="min-w-0">
+				<h3>Top this week</h3>
+				<div class="admin-sub">
+					{data.topPostsBasis === 'week'
+						? 'By reads in the last 7 days'
+						: 'By all-time reads · no reads this week yet'}
+				</div>
+			</div>
+		</div>
+		{#each data.topPosts as p, i (p.id)}
+			<a href="/admin/posts/{p.id}" class="row">
+				<div
+					style="font-family:var(--f-display);font-size:18px;color:var(--orange-deep);width:22px;font-weight:600;"
+				>
+					{i + 1}
+				</div>
+				<div class="min-w-0 flex-1">
+					<div class="row-title truncate" style="font-size:13px;font-weight:500;line-height:1.35;">
+						{p.title}
+					</div>
+					<div class="byline">{p.categoryName}</div>
+				</div>
+				<div style="font-family:var(--f-mono);font-size:12px;color:var(--ink);">
+					{p.viewCount.toLocaleString('en-US')}
+				</div>
+			</a>
+		{:else}
+			<p class="empty">No published stories yet.</p>
+		{/each}
+	</div>
+</section>
+
+<!-- Activity feed -->
+<section class="panel" style="margin-top:20px;">
+	<div class="panel-head">
+		<div class="min-w-0">
+			<h3>Newsroom activity</h3>
+			<div class="admin-sub">Latest story updates, reader comments and tips</div>
+		</div>
+	</div>
+	<div class="grid sm:grid-cols-2" style="column-gap:32px;">
+		{#each data.activity as a (a.key)}
+			<div
+				class="flex items-start"
+				style="gap:12px;padding:12px 0;border-bottom:1px solid var(--line-2);"
+			>
+				<span
+					class="shrink-0"
+					style="width:6px;height:6px;background:{toneColor[
+						a.tone
+					]};border-radius:50%;margin-top:7px;"
+				></span>
+				<div class="min-w-0" style="font-size:13px;line-height:1.5;">
+					<b>{a.who}</b>
+					{a.what}
+					{#if a.target}
+						{#if a.href}
+							<a href={a.href} style="color:var(--orange-deep);" class="hover:underline"
+								>“{a.target}”</a
+							>
+						{:else}
+							<span style="color:var(--orange-deep);">“{a.target}”</span>
+						{/if}
+					{/if}
+					<div class="byline">{relTime(a.at, now)}</div>
+				</div>
+			</div>
+		{:else}
+			<p class="empty sm:col-span-2">No recent activity.</p>
+		{/each}
+	</div>
+</section>

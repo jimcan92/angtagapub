@@ -1,16 +1,19 @@
 import { db } from '$lib/server/db';
-import { post, category, editorialMember, type PostStatus } from '$lib/server/db/schema';
+import { post, category, comment, editorialMember, type PostStatus } from '$lib/server/db/schema';
 import { authDb } from '$lib/server/db/auth-db';
 import { user as authUser } from '$lib/server/db/auth.schema.mysql';
 import { requireEditor, requireMember } from '$lib/server/members';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { fail } from '@sveltejs/kit';
+import { addTagToPosts, tagsForPosts } from '$lib/server/tags';
+import { normalizeTagNames } from '$lib/tags';
 import type { Actions, PageServerLoad } from './$types';
 
 const MAX_BULK = 200;
 
 export const load: PageServerLoad = async ({ locals }) => {
 	requireMember(locals);
+	const now = new Date();
 	const rows = await db
 		.select({
 			id: post.id,
@@ -21,6 +24,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			updatedAt: post.updatedAt,
 			publishedAt: post.publishedAt,
 			viewCount: post.viewCount,
+			coverImageUrl: post.coverImageUrl,
 			categoryId: post.categoryId,
 			categorySlug: category.slug,
 			categoryName: category.name
@@ -28,14 +32,21 @@ export const load: PageServerLoad = async ({ locals }) => {
 		.from(post)
 		.innerJoin(category, eq(post.categoryId, category.id))
 		.orderBy(desc(post.updatedAt))
-		.limit(50);
+		.limit(2000);
+
+	const commentRows = await db
+		.select({ postId: comment.postId, n: sql<number>`COUNT(*)` })
+		.from(comment)
+		.groupBy(comment.postId);
+	const commentMap = new Map(commentRows.map((c) => [c.postId, Number(c.n)]));
 
 	const [counts] = await db
 		.select({
 			all: sql<number>`COUNT(*)`,
 			drafts: sql<number>`SUM(CASE WHEN ${post.status} = 'draft' THEN 1 ELSE 0 END)`,
 			pending: sql<number>`SUM(CASE WHEN ${post.status} = 'pending' THEN 1 ELSE 0 END)`,
-			published: sql<number>`SUM(CASE WHEN ${post.status} = 'published' THEN 1 ELSE 0 END)`,
+			published: sql<number>`SUM(CASE WHEN ${post.status} = 'published' AND (${post.publishedAt} IS NULL OR ${post.publishedAt} <= ${now}) THEN 1 ELSE 0 END)`,
+			scheduled: sql<number>`SUM(CASE WHEN ${post.status} = 'published' AND ${post.publishedAt} > ${now} THEN 1 ELSE 0 END)`,
 			archived: sql<number>`SUM(CASE WHEN ${post.status} = 'archived' THEN 1 ELSE 0 END)`
 		})
 		.from(post);
@@ -46,10 +57,19 @@ export const load: PageServerLoad = async ({ locals }) => {
 		: [];
 	const authorMap = new Map(authors.map((u) => [u.id, u.name]));
 
+	const tagMap = await tagsForPosts(rows.map((r) => r.id));
+
 	const posts = rows.map((r) => ({
 		...r,
-		authorName: authorMap.get(r.authorId) ?? 'Editorial Board'
+		authorName: authorMap.get(r.authorId) ?? 'Editorial Board',
+		commentCount: commentMap.get(r.id) ?? 0,
+		tags: tagMap.get(r.id) ?? []
 	}));
+
+	// Tag filter options: every tag used by a listed post, alphabetical.
+	const tagOptions = Array.from(
+		new Map(posts.flatMap((p) => p.tags).map((t) => [t.slug, t])).values()
+	).sort((a, b) => a.name.localeCompare(b.name));
 
 	// Targets for bulk "Move to desk" / "Reassign author".
 	const categories = await db
@@ -81,14 +101,17 @@ export const load: PageServerLoad = async ({ locals }) => {
 		.sort((a, b) => a.name.localeCompare(b.name));
 
 	return {
+		now: now.getTime(),
 		posts,
 		categories,
 		members,
+		tagOptions,
 		counts: {
 			all: Number(counts?.all ?? 0),
 			drafts: Number(counts?.drafts ?? 0),
 			pending: Number(counts?.pending ?? 0),
 			published: Number(counts?.published ?? 0),
+			scheduled: Number(counts?.scheduled ?? 0),
 			archived: Number(counts?.archived ?? 0)
 		}
 	};
@@ -145,6 +168,26 @@ export const actions: Actions = {
 		if (!ids) return fail(400, { error: idsError });
 		await db.update(post).set({ status: 'archived' }).where(inArray(post.id, ids));
 		return { bulk: `Archived ${ids.length} ${ids.length === 1 ? 'post' : 'posts'}` };
+	},
+	bulkAddTag: async ({ request, locals }) => {
+		requireEditor(locals);
+		const fd = await request.formData();
+		const ids = parseIds(fd);
+		if (!ids) return fail(400, { error: idsError });
+		const [ref] = normalizeTagNames([fd.get('tag')], 1);
+		if (!ref) return fail(400, { error: 'Enter a tag name' });
+		const existing = await db.select({ id: post.id }).from(post).where(inArray(post.id, ids));
+		if (existing.length === 0) return fail(400, { error: 'Posts not found' });
+		await db.transaction((tx) =>
+			addTagToPosts(
+				tx,
+				existing.map((r) => r.id),
+				ref
+			)
+		);
+		return {
+			bulk: `Tagged ${existing.length} ${existing.length === 1 ? 'post' : 'posts'} “${ref.name}”`
+		};
 	},
 	bulkPublish: async ({ request, locals }) => {
 		requireEditor(locals);
