@@ -27,28 +27,28 @@
 	</section>
 {:else}
 	<!-- Masthead row -->
-	<section class="flex flex-col items-center px-4 pt-6 sm:px-6 sm:pt-8 lg:px-9">
-		<!-- <div
-			class="text-center text-[10px] uppercase sm:text-[10.5px]"
-			style="font-family:var(--font-mono);letter-spacing:0.18em;color:var(--color-muted);"
-		>
-			{data.settings.tagline}
-		</div> -->
-		<Wordmark mobileHeight={34} height={64} />
+	<section
+		class="mx-auto flex max-w-[1600px] flex-col items-center gap-3.5 px-4 pt-6 sm:px-6 sm:pt-8 lg:px-9"
+	>
+		{#if data.settings.tagline}
+			<div
+				class="text-center text-[10.5px] tracking-[0.22em] break-words uppercase"
+				style="font-family:var(--font-mono);color:var(--color-muted);"
+			>
+				{data.settings.tagline}
+			</div>
+		{/if}
+		<Wordmark mobileHeight={34} height={56} />
 		<div
-			class="mx-auto w-full max-w-7xl text-center font-display text-lg tracking-wide uppercase sm:text-2xl lg:text-3xl"
+			class="w-full border-b-2 pb-[18px] text-center text-[10px] tracking-[0.22em] break-words uppercase"
+			style="font-family:var(--font-mono);color:var(--color-muted);border-color:var(--color-ink);"
 		>
-			THE OFFICIAL STUDENT PUBLICATION
-		</div>
-		<div
-			class="mx-auto w-full max-w-7xl text-center font-display text-[11px] tracking-wide uppercase sm:text-base lg:text-xl"
-		>
-			CEBU TECHNOLOGICAL UNIVERSITY – MOALBOAL CAMPUS
+			The Official Student Publication · Cebu Technological University – Moalboal Campus
 		</div>
 	</section>
 
 	<!-- Hero + side rail -->
-	<section class="mx-auto max-w-7xl px-4 pt-6 sm:px-6 sm:pt-8 lg:px-9">
+	<section class="mx-auto max-w-[1600px] px-4 pt-6 sm:px-6 sm:pt-8 lg:px-9">
 		<div class="grid gap-8 lg:grid-cols-[1.5fr_1fr] lg:gap-10">
 			<a href="/{hero.categorySlug}/{hero.slug}" class="group block">
 				<div
@@ -124,7 +124,7 @@
 
 	<!-- "Latest catch" rule -->
 	{#if grid.length > 0}
-		<section class="mx-auto mt-10 max-w-7xl px-4 sm:px-6 lg:mt-12 lg:px-9">
+		<section class="mx-auto mt-10 max-w-[1600px] px-4 sm:px-6 lg:mt-12 lg:px-9">
 			<div class="flex items-center gap-4">
 				<div class="h-px flex-1" style="background:var(--color-ink);"></div>
 				<div
@@ -171,7 +171,7 @@
 
 	<!-- Editorial cartoon + Most read -->
 	<section
-		class="mx-auto mt-10 mb-12 grid max-w-7xl gap-8 px-4 sm:px-6 lg:mt-12 lg:mb-16 lg:grid-cols-[1.4fr_1fr] lg:gap-9 lg:px-9"
+		class="mx-auto mt-10 mb-12 grid max-w-[1600px] gap-8 px-4 sm:px-6 lg:mt-12 lg:mb-16 lg:grid-cols-[1.4fr_1fr] lg:gap-9 lg:px-9"
 	>
 		<div class="rounded-lg p-5 text-white sm:p-7 lg:p-8" style="background:var(--color-orange);">
 			<div

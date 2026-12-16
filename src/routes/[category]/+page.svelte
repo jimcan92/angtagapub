@@ -23,7 +23,7 @@
 
 <!-- Section header -->
 <section
-	class="mx-auto grid max-w-7xl items-end gap-5 border-b px-4 py-8 sm:gap-6 sm:px-6 sm:py-10 lg:grid-cols-[1fr_auto] lg:px-9"
+	class="mx-auto grid max-w-[1600px] items-end gap-5 border-b px-4 py-8 sm:gap-6 sm:px-6 sm:py-10 lg:grid-cols-[1fr_auto] lg:px-9"
 	style="border-color:var(--color-line);"
 >
 	<div>
@@ -60,14 +60,14 @@
 </section>
 
 {#if data.posts.length === 0}
-	<div class="mx-auto max-w-7xl px-6 py-20 text-center sm:px-9">
+	<div class="mx-auto max-w-[1600px] px-6 py-20 text-center sm:px-9">
 		<p class="byline">No articles in this section yet.</p>
 	</div>
 {:else}
 	<!-- Featured lead -->
 	<a
 		href="/{data.category.slug}/{lead.slug}"
-		class="mx-auto mt-6 grid max-w-7xl gap-6 px-4 sm:mt-8 sm:gap-8 sm:px-6 lg:grid-cols-[1.3fr_1fr] lg:px-9"
+		class="mx-auto mt-6 grid max-w-[1600px] gap-6 px-4 sm:mt-8 sm:gap-8 sm:px-6 lg:grid-cols-[1.3fr_1fr] lg:px-9"
 	>
 		<div
 			class="overflow-hidden rounded-md"
@@ -100,7 +100,7 @@
 
 	<!-- List + sidebar -->
 	<section
-		class="mx-auto grid max-w-7xl gap-8 px-4 pt-6 pb-12 sm:px-6 lg:grid-cols-[1fr_320px] lg:gap-12 lg:px-9 lg:pb-14"
+		class="mx-auto grid max-w-[1600px] gap-8 px-4 pt-6 pb-12 sm:px-6 lg:grid-cols-[1fr_320px] lg:gap-12 lg:px-9 lg:pb-14"
 	>
 		<div>
 			<div

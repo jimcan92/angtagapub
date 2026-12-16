@@ -21,7 +21,8 @@
 
 <style>
 	.ang-taga-wordmark {
-		font-family: 'Gelasio', Georgia, 'Times New Roman', serif;
+		font-family: 'Newsreader', 'Source Serif 4', Georgia, 'Times New Roman', serif;
+		font-weight: 600;
 		font-size: var(--wm-size);
 		letter-spacing: 0.04em;
 		line-height: 1;

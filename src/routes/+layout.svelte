@@ -24,9 +24,19 @@
 	function toRoman(n: number): string {
 		if (!Number.isFinite(n) || n <= 0) return '';
 		const pairs: [number, string][] = [
-			[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'],
-			[100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'],
-			[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']
+			[1000, 'M'],
+			[900, 'CM'],
+			[500, 'D'],
+			[400, 'CD'],
+			[100, 'C'],
+			[90, 'XC'],
+			[50, 'L'],
+			[40, 'XL'],
+			[10, 'X'],
+			[9, 'IX'],
+			[5, 'V'],
+			[4, 'IV'],
+			[1, 'I']
 		];
 		let out = '';
 		let rem = Math.floor(n);
@@ -53,7 +63,7 @@
 			class="flex items-center justify-between gap-2 overflow-hidden px-4 py-2 text-[9.5px] uppercase sm:px-6 sm:text-[10.5px] lg:px-9"
 			style="background:var(--color-shell);color:rgba(255,255,255,0.7);font-family:var(--font-mono);letter-spacing:0.14em;"
 		>
-			<span class="truncate hidden sm:inline">
+			<span class="hidden truncate sm:inline">
 				Vol. {volumeRoman} · No. {issueNo} · {utilityDate} · Moalboal, Cebu
 			</span>
 			<span class="truncate sm:hidden">{utilityDate}</span>
@@ -64,13 +74,16 @@
 				{#if data.user}
 					<a href="/admin" class="hover:text-white">Editorial</a>
 					<form method="POST" action="/logout" class="hidden sm:inline">
-						<button type="submit" class="cursor-pointer uppercase hover:text-white">Sign out</button>
+						<button type="submit" class="cursor-pointer uppercase hover:text-white">Sign out</button
+						>
 					</form>
 				{:else}
 					<a href="/login" class="hover:text-white">Sign in</a>
 				{/if}
 				{#if data.settings.liveLabel}
-					<span class="hidden md:inline" style="color:var(--color-orange)">{data.settings.liveLabel}</span>
+					<span class="hidden md:inline" style="color:var(--color-orange)"
+						>{data.settings.liveLabel}</span
+					>
 				{/if}
 			</span>
 		</div>
@@ -90,7 +103,10 @@
 				</span>
 			</a>
 
-			<nav class="hidden lg:flex items-center gap-6 text-[13px] font-medium" style="color:var(--color-ink-2)">
+			<nav
+				class="hidden items-center gap-6 text-[13px] font-medium lg:flex"
+				style="color:var(--color-ink-2)"
+			>
 				<a
 					href="/"
 					class="relative py-1.5"
@@ -98,7 +114,10 @@
 				>
 					Front Page
 					{#if isHome}
-						<span class="absolute right-0 -bottom-[2px] left-0 h-[2px]" style="background:var(--color-orange)"></span>
+						<span
+							class="absolute right-0 -bottom-[2px] left-0 h-[2px]"
+							style="background:var(--color-orange)"
+						></span>
 					{/if}
 				</a>
 				{#each data.navCategories as c}
@@ -110,7 +129,10 @@
 					>
 						{c.name}
 						{#if active}
-							<span class="absolute right-0 -bottom-[2px] left-0 h-[2px]" style="background:var(--color-orange)"></span>
+							<span
+								class="absolute right-0 -bottom-[2px] left-0 h-[2px]"
+								style="background:var(--color-orange)"
+							></span>
 						{/if}
 					</a>
 				{/each}
@@ -165,7 +187,7 @@
 
 {#if !isAdminRoute}
 	<footer style="background:var(--color-shell);color:rgba(233,228,216,0.7);">
-		<div class="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-9">
+		<div class="mx-auto max-w-[1600px] px-4 py-10 sm:px-6 sm:py-12 lg:px-9">
 			<div class="grid gap-9 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
 				<div>
 					<div class="flex items-center gap-3">
@@ -176,10 +198,7 @@
 							ANG TAGA
 						</span>
 					</div>
-					<p
-						class="mt-4 text-[13px] leading-relaxed"
-						style="color:rgba(233,228,216,0.55)"
-					>
+					<p class="mt-4 text-[13px] leading-relaxed" style="color:rgba(233,228,216,0.55)">
 						The Official Student Publication of Cebu Technological University – Moalboal Campus.
 						Independent, student-run since 2002.
 					</p>
@@ -222,8 +241,18 @@
 						Follow
 					</div>
 					<div class="flex flex-col gap-2 text-[13px]">
-						<a href="https://www.facebook.com/angtagapub" target="_blank" rel="noopener" class="hover:text-white">Facebook</a>
-						<a href="https://www.instagram.com/angtagapub" target="_blank" rel="noopener" class="hover:text-white">Instagram</a>
+						<a
+							href="https://www.facebook.com/angtagapub"
+							target="_blank"
+							rel="noopener"
+							class="hover:text-white">Facebook</a
+						>
+						<a
+							href="https://www.instagram.com/angtagapub"
+							target="_blank"
+							rel="noopener"
+							class="hover:text-white">Instagram</a
+						>
 						<a class="hover:text-white" href="/">TikTok</a>
 						<a class="hover:text-white" href="/">Newsletter</a>
 					</div>
