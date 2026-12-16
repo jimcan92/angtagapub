@@ -122,9 +122,9 @@
 	{/if}
 
 	<aside
-		class="fixed inset-y-0 left-0 z-50 flex w-[260px] flex-col gap-1 overflow-y-auto px-3.5 py-4 transition-transform duration-200 md:relative md:w-auto md:translate-x-0"
+		class="fixed inset-y-0 left-0 z-50 flex w-[260px] flex-col gap-1 overflow-y-auto px-3.5 py-4 transition-[translate] duration-200 md:sticky md:top-0 md:h-screen md:w-auto md:translate-x-0"
+		class:-translate-x-full={!mobileNavOpen}
 		style="background:var(--color-shell);color:#E9E4D8;"
-		style:transform={mobileNavOpen ? 'translateX(0)' : 'translateX(-100%)'}
 	>
 		<a
 			href="/admin"
