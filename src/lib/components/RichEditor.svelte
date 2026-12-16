@@ -6,7 +6,7 @@
 	import Image from '@tiptap/extension-image';
 	import Placeholder from '@tiptap/extension-placeholder';
 	import TextAlign from '@tiptap/extension-text-align';
-	import type { Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 	import { Link as LinkIcon, Image as ImageIcon } from '@lucide/svelte';
 	import { WORDS_PER_MINUTE, wordCount } from '$lib/components/admin/format';
 
@@ -34,9 +34,28 @@
 	let uploading = $state(false);
 	let uploadError = $state<string | null>(null);
 	let tick = $state(0); // bumped on every selection/update so isActive() re-evaluates
+	let alive = true;
+	// ProseMirror also fires transactions while Svelte is tearing the page down (blur on
+	// unmount); writing state then throws state_unsafe_mutation, so bump outside that pass.
+	function bump() {
+		queueMicrotask(() => {
+			if (alive) tick++;
+		});
+	}
 
+	// Create the editor once. Reading `value`/`placeholder` untracked keeps typing (which writes
+	// `value`) from re-running this effect and rebuilding the editor in a loop.
 	$effect(() => {
-		const ed = new Editor({
+		const ed = untrack(() => createEditor());
+		editor = ed;
+		return () => {
+			alive = false;
+			ed.destroy();
+		};
+	});
+
+	function createEditor() {
+		return new Editor({
 			element: editorEl,
 			content: value,
 			extensions: [
@@ -51,21 +70,17 @@
 				attributes: { class: 'prose-article canvas-inner' }
 			},
 			onUpdate: ({ editor }) => {
-				value = editor.getHTML();
-				tick++;
+				if (alive) value = editor.getHTML();
+				bump();
 			},
 			onSelectionUpdate: () => {
-				tick++;
+				bump();
 			},
 			onTransaction: () => {
-				tick++;
+				bump();
 			}
 		});
-		editor = ed;
-		return () => {
-			ed.destroy();
-		};
-	});
+	}
 
 	function isActive(
 		nameOrAttrs: string | Record<string, unknown>,
