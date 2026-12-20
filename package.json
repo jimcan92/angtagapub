@@ -19,7 +19,7 @@
 		"db:seed": "tsx scripts/seed.ts",
 		"auth:schema": "better-auth generate --config src/lib/server/auth.ts --output src/lib/server/db/auth.schema.ts --yes",
 		"update-service": "sudo cp deploy/angtagapub.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl restart angtagapub",
-		"redeploy": "pnpm build && sudo systemctl restart angtagapub.service"
+		"redeploy": "pnpm build && sudo systemctl restart angtagapub.service && ~/.local/bin/graphify-refresh"
 	},
 	"dependencies": {
 		"@fontsource-variable/inter": "^5.2.8",

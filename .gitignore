@@ -25,3 +25,6 @@ vite.config.ts.timestamp-*
 # User-uploaded media
 /static/uploads/*
 !/static/uploads/.gitkeep
+
+# graphify code graph (regenerated on redeploy)
+graphify-out/
