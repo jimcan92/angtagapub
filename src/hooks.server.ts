@@ -8,6 +8,10 @@ import { user as authUser } from '$lib/server/db/auth.schema.mysql';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 import { isMember } from '$lib/server/members';
 
+// Open database connections would keep the process alive until systemd kills it, with the site down.
+// The adapter sends this event once the running requests are answered.
+process.once('sveltekit:shutdown' as NodeJS.Signals, () => process.exit(0));
+
 // This app's UI never calls Better Auth's HTTP API: sign-in happens on Accounts, and /logout and
 // /account-switch call Better Auth on the server. So nothing under /api/auth is served here.
 function isAuthApiPath(pathname: string): boolean {
